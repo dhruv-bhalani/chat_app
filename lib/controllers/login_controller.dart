@@ -4,9 +4,9 @@ import 'package:chat_app/services/euth_service.dart';
 import 'package:chat_app/services/firestore_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/cupertino.dart';
+
 import 'package:get/get.dart';
-import 'package:toastification/toastification.dart';
+
 
 class LoginController extends GetxController {
   RxBool isPasswordVisible = false.obs;
@@ -30,29 +30,46 @@ class LoginController extends GetxController {
     }
   }
 
-  Future<void> googleLogin() async {
-    String msg = await AuthService.authServices.loginWithGoogle();
-
+  Future<void> _handleSocialLogin(String msg) async {
     if (msg == 'Success') {
-      Get.offNamed(Routes.home);
-      var user = AuthService.authServices.currentUser;
+      final user = AuthService.authServices.currentUser;
       if (user != null) {
+        String token = "";
+        try {
+          token = await FirebaseMessaging.instance.getToken() ?? "";
+        } catch (_) {}
         await FireStoreService.service.addUser(
           user: UserModel(
             uid: user.uid,
             name: user.displayName ?? "",
             email: user.email ?? "",
-            phone: "",
+            phone: user.phoneNumber ?? "",
             password: "",
             image: user.photoURL ?? "",
-            token: await FirebaseMessaging.instance.getToken() ?? "",
+            token: token,
           ),
         );
       }
+      Get.offNamed(Routes.home);
       Get.snackbar("Success", msg);
     } else {
       Get.snackbar("Error", msg);
     }
+  }
+
+  Future<void> googleLogin() async {
+    String msg = await AuthService.authServices.loginWithGoogle();
+    await _handleSocialLogin(msg);
+  }
+
+  Future<void> facebookLogin() async {
+    String msg = await AuthService.authServices.loginWithFacebook();
+    await _handleSocialLogin(msg);
+  }
+
+  Future<void> githubLogin() async {
+    String msg = await AuthService.authServices.loginWithGitHub();
+    await _handleSocialLogin(msg);
   }
 
   void anonymousLogin() async {

@@ -5,10 +5,10 @@ import 'package:chat_app/routes/routes.dart';
 import 'package:chat_app/services/euth_service.dart';
 import 'package:chat_app/services/firestore_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:toastification/toastification.dart';
+
 
 class RegisterController extends GetxController {
   RxBool isPasswordVisible = false.obs;

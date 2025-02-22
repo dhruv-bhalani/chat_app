@@ -1,8 +1,8 @@
 import 'dart:developer';
 
 import 'package:chat_app/routes/routes.dart';
-import 'package:chat_app/services/notiFication_sevice.dart';
 import 'package:chat_app/services/notification.dart';
+import 'package:chat_app/theme/app_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -34,13 +34,10 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return GetMaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepPurple,
-        ),
-        useMaterial3: true,
-      ),
+      title: 'Chat App',
+      theme: AppTheme.darkTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.dark,
       getPages: Routes.page,
     );
   }

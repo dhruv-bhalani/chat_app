@@ -1,5 +1,5 @@
 import 'package:chat_app/screens/auth/loginScreen/view/loginscreen.dart';
-import 'package:chat_app/screens/auth/registerScreen/view/registerScreen.dart';
+import 'package:chat_app/screens/auth/register_screen/view/register_screen.dart';
 import 'package:chat_app/screens/chat/view/chat.dart';
 import 'package:chat_app/screens/home/view/home.dart';
 import 'package:chat_app/screens/splash/splashscreen.dart';

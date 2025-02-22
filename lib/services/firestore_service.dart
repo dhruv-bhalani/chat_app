@@ -13,7 +13,8 @@ class FireStoreService {
   String chatRoomCollection = "Chatroom";
 
   Future<void> addUser({required UserModel user}) async {
-    await fireStore.collection(userCollection).doc(user.email).set(user.toMap);
+    final docId = user.email.isNotEmpty ? user.email : user.uid;
+    await fireStore.collection(userCollection).doc(docId).set(user.toMap);
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> fetchUsers() {
@@ -25,8 +26,10 @@ class FireStoreService {
   }
 
   Future<DocumentSnapshot<Map<String, dynamic>>> fetchSingleUser() async {
-    String email = AuthService.authServices.currentUser!.email ?? "";
-    return await fireStore.collection(userCollection).doc(email).get();
+    final currentUser = AuthService.authServices.currentUser;
+    final email = currentUser?.email ?? "";
+    final docId = email.isNotEmpty ? email : (currentUser?.uid ?? "");
+    return await fireStore.collection(userCollection).doc(docId).get();
   }
 
   // Chats Logic
@@ -44,11 +47,11 @@ class FireStoreService {
     return docId;
   }
 
-  void sentChat({required ChatModal chatModal}) {
+  Future<void> sentChat({required ChatModal chatModal}) async {
     String docId =
         createDocId(sender: chatModal.sender, receiver: chatModal.receiver);
 
-    fireStore
+    await fireStore
         .collection(chatRoomCollection)
         .doc(docId)
         .collection('Chats')
@@ -69,14 +72,14 @@ class FireStoreService {
         .snapshots();
   }
 
-  void deleteChat({
+  Future<void> deleteChat({
     required String sender,
     required String receiver,
     required String id,
-  }) {
+  }) async {
     String docId = createDocId(sender: sender, receiver: receiver);
 
-    fireStore
+    await fireStore
         .collection(chatRoomCollection)
         .doc(docId)
         .collection('Chats')
@@ -84,25 +87,63 @@ class FireStoreService {
         .delete();
   }
 
-  void editChat({
+  Future<void> editChat({
     required String sender,
     required String receiver,
     required String id,
     required String msg,
-  }) {
+  }) async {
     String docId = createDocId(sender: sender, receiver: receiver);
 
-    fireStore
+    await fireStore
         .collection(chatRoomCollection)
         .doc(docId)
         .collection('Chats')
         .doc(id)
-        .update(
-      {'msg': msg},
-    );
+        .update({
+      'msg': msg,
+      'isEdited': true,
+      'editedAt': FieldValue.serverTimestamp(),
+    });
   }
 
-  void seenChat({
+  Future<void> togglePinChat({
+    required String sender,
+    required String receiver,
+    required String id,
+    required bool isPinned,
+  }) async {
+    String docId = createDocId(sender: sender, receiver: receiver);
+
+    await fireStore
+        .collection(chatRoomCollection)
+        .doc(docId)
+        .collection('Chats')
+        .doc(id)
+        .update({
+      'isPinned': isPinned,
+    });
+  }
+
+  Future<void> updateReaction({
+    required String sender,
+    required String receiver,
+    required String id,
+    required Map<String, dynamic> reaction,
+  }) async {
+    String docId = createDocId(sender: sender, receiver: receiver);
+
+    await fireStore
+        .collection(chatRoomCollection)
+        .doc(docId)
+        .collection('Chats')
+        .doc(id)
+        .update({
+      'reaction': reaction,
+    });
+  }
+
+  Future<void> seenChat({
     required String sent,
     required String receiver,
     required String id,
@@ -111,13 +152,39 @@ class FireStoreService {
       sender: sent,
       receiver: receiver,
     );
-    fireStore
+    await fireStore
         .collection(chatRoomCollection)
         .doc(docId)
-        .collection('chats')
+        .collection('Chats')
         .doc(id)
-        .update(
-      {'status': 'seen'},
+        .update({
+      'status': 'seen',
+      'seenAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> markMessagesAsSeen({
+    required String currentUserId,
+    required String otherUserId,
+    required List<String> messageIds,
+  }) async {
+    if (messageIds.isEmpty) return;
+
+    final docId = createDocId(
+      sender: currentUserId,
+      receiver: otherUserId,
     );
+    final batch = fireStore.batch();
+    final chatsRef =
+        fireStore.collection(chatRoomCollection).doc(docId).collection('Chats');
+
+    for (final id in messageIds) {
+      batch.update(chatsRef.doc(id), {
+        'status': 'seen',
+        'seenAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
   }
 }

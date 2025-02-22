@@ -18,13 +18,13 @@ class UserModel {
   });
 
   factory UserModel.fromMap({required Map<String, dynamic> data}) => UserModel(
-        uid: data['uid'],
-        name: data['name'],
-        email: data['email'],
-        phone: data['phone'],
-        password: data['password'],
-        image: data['image'],
-        token: data['token'],
+        uid: data['uid']?.toString() ?? '',
+        name: data['name']?.toString() ?? '',
+        email: data['email']?.toString() ?? '',
+        phone: data['phone']?.toString() ?? '',
+        password: data['password']?.toString() ?? '',
+        image: data['image']?.toString() ?? '',
+        token: data['token']?.toString() ?? '',
       );
 
   Map<String, dynamic> get toMap => {

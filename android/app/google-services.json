@@ -12,7 +12,12 @@
           "package_name": "com.example.chat_app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "596187966496-4q1174k67gl3ekv09igb4uckubkjc3tu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyClUh1OB4ago0L4rOghg57JQJenuZvz61E"
@@ -20,7 +25,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "596187966496-4q1174k67gl3ekv09igb4uckubkjc3tu.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "596187966496-vsv21k7rja291220vpfqgomprr83thu3.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.chatApp"
+              }
+            }
+          ]
         }
       }
     }
