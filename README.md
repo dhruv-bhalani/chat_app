@@ -8,13 +8,6 @@
   <strong>Modern Real-Time Flutter Chat & Calling App with Aurora UI, WebRTC Calls, Group Chat, Direct Reply Notifications & Full Responsive Design.</strong>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white" alt="Flutter" />
-  <img src="https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20FCM%20v1-FFCA28?logo=firebase&logoColor=black" alt="Firebase" />
-  <img src="https://img.shields.io/badge/WebRTC-Voice%20%26%20Video%20Calls-00E5B4?logo=webrtc&logoColor=black" alt="WebRTC" />
-  <img src="https://img.shields.io/badge/State-GetX-7C6BFF" alt="GetX" />
-  <img src="https://img.shields.io/badge/Theme-Light%20%26%20Dark%20Aurora-19C3FF" alt="Theme" />
-</p>
 
 ---
 
