@@ -3,6 +3,7 @@ import 'package:chat_app/services/firestore_service.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 /// Enum representing every action selectable from [ChatActionsBottomSheet].
 enum ChatMessageAction {
@@ -12,6 +13,7 @@ enum ChatMessageAction {
   cut,
   forward,
   pinToggle,
+  starToggle,
   info,
   delete,
 }
@@ -59,30 +61,37 @@ class MessageQuickPopup extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              padding: EdgeInsets.symmetric(
+                  horizontal: context.responsiveSize(10),
+                  vertical: context.responsiveSize(10)),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: _emojis.map((emoji) {
                   return InkWell(
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius:
+                        BorderRadius.circular(context.responsiveSize(24)),
                     onTap: () => onEmojiTap(emoji),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.responsiveSize(8),
+                        vertical: context.responsiveSize(4),
                       ),
                       child: Text(
                         emoji,
-                        style: const TextStyle(fontSize: 25),
+                        style:
+                            TextStyle(fontSize: context.responsiveFontSize(25)),
                       ),
                     ),
                   );
                 }).toList(),
               ),
             ),
-            const Divider(height: 1, thickness: 1, color: AppColors.border),
+            Divider(
+                height: context.responsiveSize(1),
+                thickness: 1,
+                color: AppColors.border),
             SizedBox(
-              height: 50,
+              height: context.responsiveSize(50),
               child: Row(
                 children: [
                   _QuickPopupButton(
@@ -137,13 +146,13 @@ class _QuickPopupButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18, color: color),
-              const SizedBox(width: 6),
+              Icon(icon, size: context.responsiveSize(18), color: color),
+              SizedBox(width: context.responsiveSize(6)),
               Text(
                 label,
                 style: TextStyle(
                   color: color,
-                  fontSize: 14,
+                  fontSize: context.responsiveFontSize(14),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -161,6 +170,7 @@ class ChatActionsBottomSheet extends StatelessWidget {
   final bool isMine;
   final bool isText;
   final bool isPinned;
+  final bool isStarred;
 
   const ChatActionsBottomSheet({
     super.key,
@@ -168,6 +178,7 @@ class ChatActionsBottomSheet extends StatelessWidget {
     required this.isMine,
     required this.isText,
     required this.isPinned,
+    this.isStarred = false,
   });
 
   @override
@@ -207,6 +218,12 @@ class ChatActionsBottomSheet extends StatelessWidget {
         color: AppColors.cyan,
       ),
       _SheetActionTile(
+        action: ChatMessageAction.starToggle,
+        icon: isStarred ? Icons.star_rounded : Icons.star_outline_rounded,
+        label: isStarred ? 'Unstar' : 'Star',
+        color: AppColors.gold,
+      ),
+      _SheetActionTile(
         action: ChatMessageAction.pinToggle,
         icon: isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
         label: isPinned ? 'Unpin' : 'Pin',
@@ -228,14 +245,19 @@ class ChatActionsBottomSheet extends StatelessWidget {
     ];
 
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        border: Border(
+        borderRadius: BorderRadius.vertical(
+            top: Radius.circular(context.responsiveSize(26))),
+        border: const Border(
           top: BorderSide(color: AppColors.border),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+      padding: EdgeInsets.fromLTRB(
+          context.responsiveSize(18),
+          context.responsiveSize(10),
+          context.responsiveSize(18),
+          context.responsiveSize(24)),
       child: SafeArea(
         top: false,
         child: Column(
@@ -244,34 +266,37 @@ class ChatActionsBottomSheet extends StatelessWidget {
           children: [
             Center(
               child: Container(
-                width: 40,
-                height: 4,
+                width: context.responsiveSize(40),
+                height: context.responsiveSize(4),
                 decoration: BoxDecoration(
                   color: AppColors.border,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius:
+                      BorderRadius.circular(context.responsiveSize(4)),
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            SizedBox(height: context.responsiveSize(14)),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: EdgeInsets.symmetric(
+                  horizontal: context.responsiveSize(14),
+                  vertical: context.responsiveSize(10)),
               decoration: BoxDecoration(
                 color: AppColors.surfaceAlt,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(context.responsiveSize(14)),
                 border: Border.all(color: AppColors.border),
               ),
               child: Text(
                 previewText,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textSecondary,
-                  fontSize: 13,
+                  fontSize: context.responsiveFontSize(13),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: context.responsiveSize(16)),
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -285,31 +310,36 @@ class ChatActionsBottomSheet extends StatelessWidget {
               itemBuilder: (ctx, index) {
                 final item = items[index];
                 return InkWell(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius:
+                      BorderRadius.circular(context.responsiveSize(16)),
                   onTap: () => Navigator.pop(ctx, item.action),
                   child: Container(
                     decoration: BoxDecoration(
                       color: AppColors.surfaceAlt,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius:
+                          BorderRadius.circular(context.responsiveSize(16)),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          padding: EdgeInsets.all(context.responsiveSize(8)),
                           decoration: BoxDecoration(
                             color: item.color.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(
+                                context.responsiveSize(12)),
                           ),
-                          child: Icon(item.icon, size: 20, color: item.color),
+                          child: Icon(item.icon,
+                              size: context.responsiveSize(20),
+                              color: item.color),
                         ),
-                        const SizedBox(height: 6),
+                        SizedBox(height: context.responsiveSize(6)),
                         Text(
                           item.label,
                           style: TextStyle(
                             color: item.color,
-                            fontSize: 11,
+                            fontSize: context.responsiveFontSize(11),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -345,46 +375,57 @@ class PinnedMessageBanner extends StatelessWidget {
   final String preview;
   final VoidCallback onTap;
   final VoidCallback onUnpin;
+  final Color? accentColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
 
   const PinnedMessageBanner({
     super.key,
     required this.preview,
     required this.onTap,
     required this.onUnpin,
+    this.accentColor,
+    this.backgroundColor,
+    this.borderColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final accent = accentColor ?? AppColors.accentOf(context);
+    final bg = backgroundColor ?? AppColors.surfaceAltOf(context);
+    final border = borderColor ?? AppColors.borderOf(context);
     return Material(
-      color: AppColors.surfaceAlt,
+      color: bg,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: const BoxDecoration(
+          padding: EdgeInsets.symmetric(
+              horizontal: context.responsiveSize(14),
+              vertical: context.responsiveSize(8)),
+          decoration: BoxDecoration(
             border: Border(
-              bottom: BorderSide(color: AppColors.border),
-              left: BorderSide(color: AppColors.mint, width: 3),
+              bottom: BorderSide(color: border),
+              left: BorderSide(color: accent, width: context.responsiveSize(3)),
             ),
           ),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.push_pin_rounded,
-                size: 16,
-                color: AppColors.mint,
+                size: context.responsiveSize(16),
+                color: accent,
               ),
-              const SizedBox(width: 10),
+              SizedBox(width: context.responsiveSize(10)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
+                    Text(
                       'Pinned message',
                       style: TextStyle(
-                        color: AppColors.mint,
-                        fontSize: 11,
+                        color: accent,
+                        fontSize: context.responsiveFontSize(11),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -392,9 +433,9 @@ class PinnedMessageBanner extends StatelessWidget {
                       preview,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 13,
+                      style: TextStyle(
+                        color: AppColors.textPrimaryOf(context),
+                        fontSize: context.responsiveFontSize(13),
                       ),
                     ),
                   ],
@@ -403,10 +444,10 @@ class PinnedMessageBanner extends StatelessWidget {
               IconButton(
                 visualDensity: VisualDensity.compact,
                 onPressed: onUnpin,
-                icon: const Icon(
+                icon: Icon(
                   Icons.close_rounded,
-                  size: 18,
-                  color: AppColors.textMuted,
+                  size: context.responsiveSize(18),
+                  color: AppColors.textMutedOf(context),
                 ),
               ),
             ],
@@ -447,18 +488,19 @@ class _EditMessageDialogState extends State<EditMessageDialog> {
     return AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(context.responsiveSize(22)),
         side: const BorderSide(color: AppColors.border),
       ),
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.edit_rounded, color: AppColors.mint, size: 20),
-          SizedBox(width: 8),
+          Icon(Icons.edit_rounded,
+              color: AppColors.mint, size: context.responsiveSize(20)),
+          SizedBox(width: context.responsiveSize(8)),
           Text(
             'Edit Message',
             style: TextStyle(
               color: AppColors.textPrimary,
-              fontSize: 18,
+              fontSize: context.responsiveFontSize(18),
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -487,7 +529,7 @@ class _EditMessageDialogState extends State<EditMessageDialog> {
             backgroundColor: AppColors.mint,
             foregroundColor: AppColors.onMint,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(context.responsiveSize(12)),
             ),
           ),
           onPressed: () {
@@ -523,54 +565,61 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
   Widget build(BuildContext context) {
     return Container(
       height: MediaQuery.of(context).size.height * 0.62,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        border: Border(
+        borderRadius: BorderRadius.vertical(
+            top: Radius.circular(context.responsiveSize(26))),
+        border: const Border(
           top: BorderSide(color: AppColors.border),
         ),
       ),
       child: Column(
         children: [
-          const SizedBox(height: 10),
+          SizedBox(height: context.responsiveSize(10)),
           Container(
-            width: 40,
-            height: 4,
+            width: context.responsiveSize(40),
+            height: context.responsiveSize(4),
             decoration: BoxDecoration(
               color: AppColors.border,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(context.responsiveSize(4)),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+            padding: EdgeInsets.fromLTRB(
+                context.responsiveSize(18),
+                context.responsiveSize(14),
+                context.responsiveSize(18),
+                context.responsiveSize(8)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.forward_rounded, color: AppColors.cyan, size: 22),
-                    SizedBox(width: 8),
+                    Icon(Icons.forward_rounded,
+                        color: AppColors.cyan,
+                        size: context.responsiveSize(22)),
+                    SizedBox(width: context.responsiveSize(8)),
                     Text(
                       'Forward to...',
                       style: TextStyle(
                         color: AppColors.textPrimary,
-                        fontSize: 18,
+                        fontSize: context.responsiveFontSize(18),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                SizedBox(height: context.responsiveSize(6)),
                 Text(
                   widget.previewText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textMuted,
-                    fontSize: 12,
+                    fontSize: context.responsiveFontSize(12),
                   ),
                 ),
-                const SizedBox(height: 12),
+                SizedBox(height: context.responsiveSize(12)),
                 TextField(
                   onChanged: (v) =>
                       setState(() => _query = v.trim().toLowerCase()),
@@ -619,20 +668,26 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
                 }
 
                 return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  padding: EdgeInsets.fromLTRB(
+                      context.responsiveSize(16),
+                      context.responsiveSize(4),
+                      context.responsiveSize(16),
+                      context.responsiveSize(16)),
                   itemCount: users.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, __) =>
+                      SizedBox(height: context.responsiveSize(8)),
                   itemBuilder: (context, index) {
                     final user = users[index];
                     return ListTile(
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius:
+                            BorderRadius.circular(context.responsiveSize(16)),
                         side: const BorderSide(color: AppColors.border),
                       ),
                       tileColor: AppColors.surfaceAlt,
                       leading: AuroraAvatar(
                         imageUrl: user.image,
-                        radius: 20,
+                        radius: context.responsiveSize(20),
                         fallbackText:
                             user.name.isNotEmpty ? user.name : user.email,
                       ),
@@ -647,20 +702,21 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
                         user.email,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textMuted,
-                          fontSize: 12,
+                          fontSize: context.responsiveFontSize(12),
                         ),
                       ),
                       trailing: Container(
-                        padding: const EdgeInsets.all(8),
+                        padding: EdgeInsets.all(context.responsiveSize(8)),
                         decoration: BoxDecoration(
                           color: AppColors.mint.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius:
+                              BorderRadius.circular(context.responsiveSize(10)),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.send_rounded,
-                          size: 16,
+                          size: context.responsiveSize(16),
                           color: AppColors.mint,
                         ),
                       ),
@@ -698,19 +754,20 @@ class MessageInfoDialog extends StatelessWidget {
     required this.isPinned,
   });
 
-  Widget _row(String label, String value, {Color? valueColor}) {
+  Widget _row(BuildContext context, String label, String value,
+      {Color? valueColor}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: EdgeInsets.symmetric(vertical: context.responsiveSize(6)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 86,
+            width: context.responsiveSize(86),
             child: Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.textMuted,
-                fontSize: 13,
+                fontSize: context.responsiveFontSize(13),
               ),
             ),
           ),
@@ -719,7 +776,7 @@ class MessageInfoDialog extends StatelessWidget {
               value,
               style: TextStyle(
                 color: valueColor ?? AppColors.textPrimary,
-                fontSize: 13,
+                fontSize: context.responsiveFontSize(13),
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -734,18 +791,19 @@ class MessageInfoDialog extends StatelessWidget {
     return AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(context.responsiveSize(22)),
         side: const BorderSide(color: AppColors.border),
       ),
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.info_outline_rounded, color: AppColors.mint, size: 20),
-          SizedBox(width: 8),
+          Icon(Icons.info_outline_rounded,
+              color: AppColors.mint, size: context.responsiveSize(20)),
+          SizedBox(width: context.responsiveSize(8)),
           Text(
             'Message Info',
             style: TextStyle(
               color: AppColors.textPrimary,
-              fontSize: 18,
+              fontSize: context.responsiveFontSize(18),
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -754,18 +812,19 @@ class MessageInfoDialog extends StatelessWidget {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _row('Sender', senderLabel),
-          _row('Type', typeLabel),
+          _row(context, 'Sender', senderLabel),
+          _row(context, 'Type', typeLabel),
           _row(
+            context,
             'Status',
             statusLabel,
             valueColor:
                 statusLabel == 'Seen' ? AppColors.mint : AppColors.textPrimary,
           ),
-          _row('Sent', sentAtLabel),
-          if (seenAtLabel != null) _row('Seen at', seenAtLabel!),
-          _row('Edited', isEdited ? 'Yes' : 'No'),
-          _row('Pinned', isPinned ? 'Yes' : 'No'),
+          _row(context, 'Sent', sentAtLabel),
+          if (seenAtLabel != null) _row(context, 'Seen at', seenAtLabel!),
+          _row(context, 'Edited', isEdited ? 'Yes' : 'No'),
+          _row(context, 'Pinned', isPinned ? 'Yes' : 'No'),
         ],
       ),
       actions: [

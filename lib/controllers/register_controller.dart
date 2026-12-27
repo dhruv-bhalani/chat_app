@@ -9,7 +9,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 
-
 class RegisterController extends GetxController {
   RxBool isPasswordVisible = false.obs;
   RxBool isConfirmPasswordVisible = false.obs;
@@ -23,25 +22,31 @@ class RegisterController extends GetxController {
     isConfirmPasswordVisible.value = !isConfirmPasswordVisible.value;
   }
 
-  Future<void> registerNewUser(
-      {required String email,
-      required String password,
-      required String username,
-      required String image}) async {
+  Future<void> registerNewUser({
+    required String email,
+    required String password,
+    required String username,
+    required String image,
+    String phone = "",
+  }) async {
     String msg = await AuthService.authServices
         .registerUser(email: email, password: password);
     if (msg == "Success") {
       Get.snackbar("Success", msg);
 
-      FireStoreService.service.addUser(
+      String token = "";
+      try {
+        token = await FirebaseMessaging.instance.getToken() ?? "";
+      } catch (_) {}
+
+      await FireStoreService.service.addUser(
         user: UserModel(
           uid: AuthService.authServices.currentUser?.uid ?? "",
           name: username,
           email: email,
-          phone: "",
-          password: password,
+          phone: phone.trim(),
           image: image,
-          token: await FirebaseMessaging.instance.getToken() ?? "",
+          token: token,
         ),
       );
 

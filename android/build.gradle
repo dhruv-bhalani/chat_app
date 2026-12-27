@@ -9,8 +9,39 @@ rootProject.buildDir = "../build"
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
+// Ensure older third-party plugins (e.g. flutter_keyboard_visibility) compile against SDK 36 for AGP 9 AAR metadata checks.
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty("android")) {
+            def ext = project.extensions.findByName("android")
+            if (ext != null && ext.hasProperty("compileSdkVersion")) {
+                def current = ext.compileSdkVersion
+                if (current == null || current.toString().replace("android-", "").isInteger() && current.toString().replace("android-", "").toInteger() < 36) {
+                    ext.compileSdkVersion 36
+                }
+            }
+        }
+    }
+}
+
 subprojects {
     project.evaluationDependsOn(":app")
+}
+
+// Suppress noisy deprecation/unchecked compiler notes from third-party plugins.
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.deprecation = false
+        options.compilerArgs << "-Xlint:-deprecation" << "-Xlint:-unchecked"
+    }
+    tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { task ->
+        if (task.hasProperty("kotlinOptions")) {
+            task.kotlinOptions.suppressWarnings = true
+        }
+        if (task.hasProperty("compilerOptions")) {
+            task.compilerOptions.suppressWarnings.set(true)
+        }
+    }
 }
 
 tasks.register("clean", Delete) {

@@ -10,6 +10,8 @@ class ChatModal {
   Timestamp? seenAt;
   bool isEdited;
   bool isPinned;
+  bool isStarred;
+  Timestamp? expiresAt;
   Timestamp? editedAt;
   Map<String, dynamic>? replyMessage;
   Map<String, dynamic>? reaction;
@@ -24,6 +26,8 @@ class ChatModal {
     this.seenAt,
     this.isEdited = false,
     this.isPinned = false,
+    this.isStarred = false,
+    this.expiresAt,
     this.editedAt,
     this.replyMessage,
     this.reaction,
@@ -36,11 +40,17 @@ class ChatModal {
         time: data['time'] ?? Timestamp.now(),
         status: data['status'] ?? 'unseen',
         type: data['type'] ?? 'text',
-        seenAt: data['seenAt'] is Timestamp ? data['seenAt'] as Timestamp : null,
+        seenAt:
+            data['seenAt'] is Timestamp ? data['seenAt'] as Timestamp : null,
         isEdited: data['isEdited'] == true,
         isPinned: data['isPinned'] == true,
-        editedAt:
-            data['editedAt'] is Timestamp ? data['editedAt'] as Timestamp : null,
+        isStarred: data['isStarred'] == true,
+        expiresAt: data['expiresAt'] is Timestamp
+            ? data['expiresAt'] as Timestamp
+            : null,
+        editedAt: data['editedAt'] is Timestamp
+            ? data['editedAt'] as Timestamp
+            : null,
         replyMessage: data['replyMessage'] is Map
             ? Map<String, dynamic>.from(data['replyMessage'] as Map)
             : null,
@@ -59,6 +69,8 @@ class ChatModal {
         if (seenAt != null) 'seenAt': seenAt,
         if (isEdited) 'isEdited': isEdited,
         if (isPinned) 'isPinned': isPinned,
+        if (isStarred) 'isStarred': isStarred,
+        if (expiresAt != null) 'expiresAt': expiresAt,
         if (editedAt != null) 'editedAt': editedAt,
         if (replyMessage != null) 'replyMessage': replyMessage,
         if (reaction != null) 'reaction': reaction,

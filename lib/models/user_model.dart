@@ -12,7 +12,7 @@ class UserModel {
     required this.name,
     required this.email,
     required this.phone,
-    required this.password,
+    this.password = '',
     required this.image,
     required this.token,
   });
@@ -22,17 +22,17 @@ class UserModel {
         name: data['name']?.toString() ?? '',
         email: data['email']?.toString() ?? '',
         phone: data['phone']?.toString() ?? '',
-        password: data['password']?.toString() ?? '',
+        password: '',
         image: data['image']?.toString() ?? '',
         token: data['token']?.toString() ?? '',
       );
 
+  /// Never persist plaintext passwords in Cloud Firestore.
   Map<String, dynamic> get toMap => {
         'uid': uid,
         'name': name,
         'email': email,
         'phone': phone,
-        'password': password,
         'image': image,
         'token': token,
       };

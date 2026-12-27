@@ -7,7 +7,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'package:get/get.dart';
 
-
 class LoginController extends GetxController {
   RxBool isPasswordVisible = false.obs;
 
@@ -59,16 +58,6 @@ class LoginController extends GetxController {
 
   Future<void> googleLogin() async {
     String msg = await AuthService.authServices.loginWithGoogle();
-    await _handleSocialLogin(msg);
-  }
-
-  Future<void> facebookLogin() async {
-    String msg = await AuthService.authServices.loginWithFacebook();
-    await _handleSocialLogin(msg);
-  }
-
-  Future<void> githubLogin() async {
-    String msg = await AuthService.authServices.loginWithGitHub();
     await _handleSocialLogin(msg);
   }
 

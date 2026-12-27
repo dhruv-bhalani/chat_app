@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:chat_app/models/call_model.dart';
 import 'package:chat_app/screens/call/call_screen.dart';
 import 'package:chat_app/services/call_service.dart';
+import 'package:chat_app/services/firestore_service.dart';
+import 'package:chat_app/services/notification_service.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class IncomingCallScreen extends StatefulWidget {
   final CallModel call;
@@ -26,6 +29,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   void initState() {
     super.initState();
     CallService.service.isCallScreenOpen = true;
+    _startForegroundRingtone();
 
     _pulseController = AnimationController(
       vsync: this,
@@ -39,16 +43,28 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
           call.status == 'missed' ||
           call.status == 'declined') {
         _handled = true;
+        Notifications.notifications.stopCallRingtone();
+        Notifications.notifications.cancelCallNotification(widget.call.callId);
         CallService.service.isCallScreenOpen = false;
         Get.back();
       }
     });
   }
 
+  Future<void> _startForegroundRingtone() async {
+    final started = await Notifications.notifications.startCallRingtone();
+    if (started) {
+      // Avoid double audio if a ringing notification was already playing.
+      await Notifications.notifications.cancelCallNotification(widget.call.callId);
+    }
+  }
+
   Future<void> _acceptCall() async {
     if (_handled) return;
     _handled = true;
     await _callSub?.cancel();
+    await Notifications.notifications.stopCallRingtone();
+    await Notifications.notifications.cancelCallNotification(widget.call.callId);
     Get.off(() => CallScreen(call: widget.call, isCaller: false));
   }
 
@@ -56,6 +72,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     if (_handled) return;
     _handled = true;
     await _callSub?.cancel();
+    await Notifications.notifications.stopCallRingtone();
+    await Notifications.notifications.cancelCallNotification(widget.call.callId);
     try {
       await CallService.service.updateStatus(widget.call.callId, 'declined');
     } catch (_) {}
@@ -67,6 +85,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   void dispose() {
     _callSub?.cancel();
     _pulseController.dispose();
+    Notifications.notifications.stopCallRingtone();
     if (!_handled) {
       CallService.service.isCallScreenOpen = false;
     }
@@ -87,13 +106,13 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
           child: SafeArea(
             child: Column(
               children: [
-                const SizedBox(height: 56),
+                SizedBox(height: context.responsiveSize(56)),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      EdgeInsets.symmetric(horizontal: context.responsiveSize(14), vertical: context.responsiveSize(6)),
                   decoration: BoxDecoration(
                     color: AppColors.surfaceAlt,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(context.responsiveSize(20)),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
@@ -103,17 +122,17 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                         call.isVideo
                             ? Icons.videocam_rounded
                             : Icons.call_rounded,
-                        size: 16,
+                        size: context.responsiveSize(16),
                         color: AppColors.mint,
                       ),
-                      const SizedBox(width: 6),
+                      SizedBox(width: context.responsiveSize(6)),
                       Text(
                         call.isVideo
                             ? 'Incoming Video Call'
                             : 'Incoming Voice Call',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.mint,
-                          fontSize: 13,
+                          fontSize: context.responsiveFontSize(13),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -126,7 +145,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                   builder: (context, child) {
                     final spread = 12 + (_pulseController.value * 26);
                     return Container(
-                      padding: const EdgeInsets.all(6),
+                      padding: EdgeInsets.all(context.responsiveSize(6)),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         boxShadow: [
@@ -144,32 +163,38 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                   },
                   child: AuroraAvatar(
                     imageUrl: call.callerImage,
-                    radius: 68,
-                    fallbackText: call.callerName,
+                    radius: context.responsiveSize(68),
+                    fallbackText: FireStoreService.formatDisplayName(
+                      call.callerName,
+                      fallbackId: call.callerId,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: context.responsiveSize(28)),
                 Text(
-                  call.callerName,
+                  FireStoreService.formatDisplayName(
+                    call.callerName,
+                    fallbackId: call.callerId,
+                  ),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.textPrimary,
-                    fontSize: 28,
+                    fontSize: context.responsiveFontSize(28),
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
+                SizedBox(height: context.responsiveSize(8)),
+                Text(
                   'Ringing...',
                   style: TextStyle(
                     color: AppColors.textSecondary,
-                    fontSize: 15,
+                    fontSize: context.responsiveFontSize(15),
                   ),
                 ),
                 const Spacer(flex: 2),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 48),
+                  padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(48)),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -191,7 +216,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                     ],
                   ),
                 ),
-                const SizedBox(height: 54),
+                SizedBox(height: context.responsiveSize(54)),
               ],
             ),
           ),
@@ -212,7 +237,7 @@ class _CallActionCircle extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.color,
-    this.iconColor = Colors.white,
+    this.iconColor = const Color(0xFFFFFFFF),
     required this.onTap,
   });
 
@@ -224,8 +249,8 @@ class _CallActionCircle extends StatelessWidget {
         GestureDetector(
           onTap: onTap,
           child: Container(
-            width: 72,
-            height: 72,
+            width: context.responsiveSize(72),
+            height: context.responsiveSize(72),
             decoration: BoxDecoration(
               color: color,
               shape: BoxShape.circle,
@@ -237,15 +262,15 @@ class _CallActionCircle extends StatelessWidget {
                 ),
               ],
             ),
-            child: Icon(icon, color: iconColor, size: 32),
+            child: Icon(icon, color: iconColor, size: context.responsiveSize(32)),
           ),
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: context.responsiveSize(10)),
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppColors.textSecondary,
-            fontSize: 13,
+            fontSize: context.responsiveFontSize(13),
             fontWeight: FontWeight.w600,
           ),
         ),
