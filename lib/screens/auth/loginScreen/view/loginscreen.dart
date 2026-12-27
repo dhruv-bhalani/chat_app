@@ -4,6 +4,7 @@ import 'package:chat_app/routes/routes.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -38,21 +39,21 @@ class _LoginScreenState extends State<LoginScreen> {
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(20), vertical: context.responsiveSize(18)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
                     child: Container(
-                      width: 112,
-                      height: 112,
-                      padding: const EdgeInsets.all(14),
+                      width: context.responsiveSize(112),
+                      height: context.responsiveSize(112),
+                      padding: EdgeInsets.all(context.responsiveSize(14)),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: AppColors.surface,
                         border: Border.all(
                           color: AppColors.mint.withValues(alpha: 0.45),
-                          width: 1.5,
+                          width: context.responsiveSize(1.5),
                         ),
                         boxShadow: [
                           BoxShadow(
@@ -69,42 +70,42 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  const Text(
+                  SizedBox(height: context.responsiveSize(20)),
+                  Text(
                     'Welcome Back',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppColors.textPrimary,
-                      fontSize: 30,
+                      fontSize: context.responsiveFontSize(30),
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.7,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
+                  SizedBox(height: context.responsiveSize(6)),
+                  Text(
                     'Sign in to continue your conversations',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 14,
+                      fontSize: context.responsiveFontSize(14),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  SizedBox(height: context.responsiveSize(24)),
                   GlassCard(
                     child: Form(
                       key: _loginKey,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'Email',
                             style: TextStyle(
                               color: AppColors.textSecondary,
-                              fontSize: 13,
+                              fontSize: context.responsiveFontSize(13),
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          SizedBox(height: context.responsiveSize(8)),
                           TextFormField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
@@ -119,16 +120,16 @@ class _LoginScreenState extends State<LoginScreen> {
                               hintText: 'you@example.com',
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          const Text(
+                          SizedBox(height: context.responsiveSize(16)),
+                          Text(
                             'Password',
                             style: TextStyle(
                               color: AppColors.textSecondary,
-                              fontSize: 13,
+                              fontSize: context.responsiveFontSize(13),
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          SizedBox(height: context.responsiveSize(8)),
                           Obx(() {
                             return TextFormField(
                               obscureText: !_controller.isPasswordVisible.value,
@@ -155,19 +156,19 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             );
                           }),
-                          const SizedBox(height: 8),
-                          const Align(
+                          SizedBox(height: context.responsiveSize(8)),
+                          Align(
                             alignment: Alignment.centerRight,
                             child: Text(
                               "Forgot Password?",
                               style: TextStyle(
                                 color: AppColors.mint,
-                                fontSize: 13,
+                                fontSize: context.responsiveFontSize(13),
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          SizedBox(height: context.responsiveSize(20)),
                           AuroraButton(
                             label: 'Login',
                             icon: Icons.arrow_forward_rounded,
@@ -184,26 +185,26 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  const Row(
+                  SizedBox(height: context.responsiveSize(22)),
+                  Row(
                     children: [
-                      Expanded(child: Divider(color: AppColors.border)),
+                      const Expanded(child: Divider(color: AppColors.border)),
                       Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
                         child: Text(
                           "Or continue with",
                           style: TextStyle(
                             color: AppColors.textMuted,
-                            fontSize: 12,
+                            fontSize: context.responsiveFontSize(12),
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.4,
                           ),
                         ),
                       ),
-                      Expanded(child: Divider(color: AppColors.border)),
+                      const Expanded(child: Divider(color: AppColors.border)),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  SizedBox(height: context.responsiveSize(16)),
                   Row(
                     children: [
                       SocialAuthButton(
@@ -211,19 +212,19 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: "Google",
                         onTap: _controller.googleLogin,
                       ),
-                      const SizedBox(width: 10),
+                      SizedBox(width: context.responsiveSize(10)),
                       SocialAuthButton(
                         assetPath: "assets/image/facebook.png",
                         label: "Facebook",
                         onTap: _controller.facebookLogin,
                       ),
-                      const SizedBox(width: 10),
+                      SizedBox(width: context.responsiveSize(10)),
                       SocialAuthButton(
                         assetPath: "assets/image/github.png",
                         label: "GitHub",
                         onTap: _controller.githubLogin,
                       ),
-                      const SizedBox(width: 10),
+                      SizedBox(width: context.responsiveSize(10)),
                       SocialAuthButton(
                         assetPath: "assets/image/guest.png",
                         label: "Guest",
@@ -231,7 +232,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 22),
+                  SizedBox(height: context.responsiveSize(22)),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [

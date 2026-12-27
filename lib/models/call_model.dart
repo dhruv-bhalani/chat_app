@@ -15,6 +15,7 @@ class CallModel {
   final Timestamp createdAt;
   final Timestamp? answeredAt;
   final Timestamp? endedAt;
+  final Map<String, dynamic>? videoRequest;
 
   const CallModel({
     required this.callId,
@@ -31,6 +32,7 @@ class CallModel {
     this.answer,
     this.answeredAt,
     this.endedAt,
+    this.videoRequest,
   });
 
   factory CallModel.fromMap(String docId, Map<String, dynamic> data) {
@@ -58,6 +60,9 @@ class CallModel {
           : null,
       endedAt:
           data['endedAt'] is Timestamp ? data['endedAt'] as Timestamp : null,
+      videoRequest: data['videoRequest'] is Map
+          ? Map<String, dynamic>.from(data['videoRequest'] as Map)
+          : null,
     );
   }
 
@@ -76,5 +81,6 @@ class CallModel {
         if (answer != null) 'answer': answer,
         if (answeredAt != null) 'answeredAt': answeredAt,
         if (endedAt != null) 'endedAt': endedAt,
+        if (videoRequest != null) 'videoRequest': videoRequest,
       };
 }

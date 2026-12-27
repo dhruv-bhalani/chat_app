@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:chat_app/models/call_model.dart';
 import 'package:chat_app/services/call_service.dart';
+import 'package:chat_app/services/firestore_service.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:get/get.dart' hide navigator;
 import 'package:permission_handler/permission_handler.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class CallScreen extends StatefulWidget {
   final CallModel call;
@@ -33,6 +35,7 @@ class _CallScreenState extends State<CallScreen> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _candidatesSub;
   final Set<String> _addedCandidateIds = {};
 
+  bool _isVideo = false;
   bool _isMuted = false;
   bool _isCameraOff = false;
   bool _isSpeakerOn = false;
@@ -40,15 +43,30 @@ class _CallScreenState extends State<CallScreen> {
   bool _hasLocalVideo = false;
   bool _isEnding = false;
   bool _remoteDescriptionSet = false;
+  bool _videoUpgradeInProgress = false;
+  bool _videoRequestPending = false;
+  bool _videoDialogOpen = false;
+  String? _handledDeclineKey;
   final List<RTCIceCandidate> _pendingRemoteCandidates = [];
 
   String _statusText = 'Connecting...';
   Timer? _durationTimer;
   Timer? _ringTimeout;
   int _elapsedSeconds = 0;
+  int _iceRestartAttempts = 0;
+  static const int _maxIceRestarts = 3;
+  String? _lastOfferSdp;
+  String? _lastAnswerSdp;
 
-  String get _peerName =>
-      widget.isCaller ? widget.call.receiverName : widget.call.callerName;
+  String get _peerName => widget.isCaller
+      ? FireStoreService.formatDisplayName(
+          widget.call.receiverName,
+          fallbackId: widget.call.receiverId,
+        )
+      : FireStoreService.formatDisplayName(
+          widget.call.callerName,
+          fallbackId: widget.call.callerId,
+        );
 
   String get _peerImage =>
       widget.isCaller ? widget.call.receiverImage : widget.call.callerImage;
@@ -57,7 +75,8 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     CallService.service.isCallScreenOpen = true;
-    _isSpeakerOn = widget.call.isVideo;
+    _isVideo = widget.call.isVideo;
+    _isSpeakerOn = _isVideo;
     _statusText = widget.isCaller ? 'Calling...' : 'Connecting...';
     _initCall();
   }
@@ -140,25 +159,52 @@ class _CallScreenState extends State<CallScreen> {
       _peerConnection!.onTrack = (RTCTrackEvent event) {
         if (event.streams.isNotEmpty) {
           _remoteRenderer.srcObject = event.streams.first;
-          if (mounted) {
+        }
+        if (mounted) {
+          final isVideoTrack = event.track.kind == 'video' ||
+              (_remoteRenderer.srcObject?.getVideoTracks().isNotEmpty ?? false);
+          if (isVideoTrack) {
             setState(() {
-              _hasRemoteVideo = widget.call.isVideo;
+              _isVideo = true;
+              _hasRemoteVideo = true;
             });
+          } else if (_isVideo) {
+            setState(() {
+              _hasRemoteVideo = true;
+            });
+          }
+          _startTimerIfNeeded();
+        }
+      };
+
+      _peerConnection!.onIceConnectionState = (RTCIceConnectionState state) {
+        debugPrint('WebRTC ICE state: $state');
+        if (!mounted || _isEnding) return;
+        if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+            state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+          _iceRestartAttempts = 0;
+          if (_durationTimer != null) {
+            setState(() => _statusText = _formatDuration(_elapsedSeconds));
+          } else {
             _startTimerIfNeeded();
           }
         }
       };
 
       _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-        if (!mounted) return;
+        debugPrint('WebRTC connection state: $state');
+        if (!mounted || _isEnding) return;
         if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+          _iceRestartAttempts = 0;
           _startTimerIfNeeded();
         } else if (state ==
-                RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-            state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
-          if (!_isEnding) {
-            _endCall(remoteStatus: 'ended');
-          }
+            RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+          // Do NOT end the call on transient network drops — keep alive and try reconnecting.
+          setState(() => _statusText = 'Reconnecting...');
+        } else if (state ==
+            RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+          // Never kill the call abruptly at ~15s ICE timeout; attempt ICE restart instead.
+          _attemptIceRestart();
         }
       };
 
@@ -213,19 +259,58 @@ class _CallScreenState extends State<CallScreen> {
           await _endCall(updateRemote: false);
           return;
         }
-        if (call.answer != null && !_remoteDescriptionSet) {
-          _ringTimeout?.cancel();
-          final answer = RTCSessionDescription(
-            call.answer!['sdp']?.toString(),
-            call.answer!['type']?.toString(),
-          );
-          await _peerConnection!.setRemoteDescription(answer);
-          _remoteDescriptionSet = true;
-          await _flushPendingCandidates();
-          _startTimerIfNeeded();
+        _handleVideoUpgradeState(call);
+        if (call.answer != null) {
+          final answerSdp = call.answer!['sdp']?.toString();
+          if (answerSdp != null &&
+              answerSdp.isNotEmpty &&
+              answerSdp != _lastAnswerSdp) {
+            _ringTimeout?.cancel();
+            _lastAnswerSdp = answerSdp;
+            final answer = RTCSessionDescription(
+              answerSdp,
+              call.answer!['type']?.toString(),
+            );
+            await _peerConnection!.setRemoteDescription(answer);
+            _remoteDescriptionSet = true;
+            await _flushPendingCandidates();
+            _startTimerIfNeeded();
+          }
         }
       },
     );
+  }
+
+  Future<void> _attemptIceRestart() async {
+    if (_isEnding || _peerConnection == null) return;
+    if (_iceRestartAttempts >= _maxIceRestarts) {
+      if (mounted) {
+        setState(() => _statusText = 'Weak network • Still connected');
+      }
+      return;
+    }
+    _iceRestartAttempts++;
+    if (mounted) {
+      setState(() => _statusText = 'Reconnecting...');
+    }
+    try {
+      await _peerConnection!.restartIce();
+      if (widget.isCaller) {
+        final offer = await _peerConnection!.createOffer({
+          'iceRestart': true,
+          'offerToReceiveAudio': 1,
+          'offerToReceiveVideo': _isVideo ? 1 : 0,
+        });
+        await _peerConnection!.setLocalDescription(offer);
+        _lastOfferSdp = offer.sdp;
+        await CallService.service.setOffer(widget.call.callId, {
+          'type': offer.type,
+          'sdp': offer.sdp,
+        });
+      }
+    } catch (e) {
+      debugPrint('ICE restart error: $e');
+    }
   }
 
   Future<void> _setupCallee() async {
@@ -252,16 +337,24 @@ class _CallScreenState extends State<CallScreen> {
           await _endCall(updateRemote: false);
           return;
         }
-        if (call.offer != null && !_remoteDescriptionSet) {
-          await _acceptOffer(call.offer!);
+        _handleVideoUpgradeState(call);
+        if (call.offer != null) {
+          final offerSdp = call.offer!['sdp']?.toString();
+          if (offerSdp != null &&
+              offerSdp.isNotEmpty &&
+              offerSdp != _lastOfferSdp) {
+            await _acceptOffer(call.offer!);
+          }
         }
       },
     );
   }
 
   Future<void> _acceptOffer(Map<String, dynamic> offerMap) async {
+    final offerSdp = offerMap['sdp']?.toString();
+    _lastOfferSdp = offerSdp;
     final offer = RTCSessionDescription(
-      offerMap['sdp']?.toString(),
+      offerSdp,
       offerMap['type']?.toString(),
     );
     await _peerConnection!.setRemoteDescription(offer);
@@ -270,11 +363,234 @@ class _CallScreenState extends State<CallScreen> {
 
     final answer = await _peerConnection!.createAnswer();
     await _peerConnection!.setLocalDescription(answer);
+    _lastAnswerSdp = answer.sdp;
     await CallService.service.setAnswer(widget.call.callId, {
       'type': answer.type,
       'sdp': answer.sdp,
     });
     _startTimerIfNeeded();
+  }
+
+  Future<void> _requestVideoUpgrade() async {
+    if (_isVideo || _videoRequestPending || _videoUpgradeInProgress) return;
+
+    final camStatus = await Permission.camera.request();
+    if (!camStatus.isGranted) {
+      Get.snackbar(
+        'Camera Permission',
+        'Please allow Camera access to switch to a video call.',
+      );
+      return;
+    }
+
+    setState(() => _videoRequestPending = true);
+    try {
+      await CallService.service.requestVideoUpgrade(
+        callId: widget.call.callId,
+        requesterId: CallService.service.currentUserId,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Waiting for video call approval...')),
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _videoRequestPending = false);
+    }
+  }
+
+  void _handleVideoUpgradeState(CallModel call) {
+    final myId = CallService.service.currentUserId;
+    final req = call.videoRequest;
+    final reqFrom = req?['from']?.toString() ?? '';
+    final reqStatus = req?['status']?.toString() ?? '';
+
+    if (call.isVideo && !_isVideo && !_videoUpgradeInProgress) {
+      _enableVideoUpgrade(sendRenegotiationOffer: widget.isCaller);
+      return;
+    }
+
+    if (reqStatus == 'pending' &&
+        reqFrom.isNotEmpty &&
+        reqFrom != myId &&
+        !_isVideo &&
+        !_videoDialogOpen) {
+      _showVideoUpgradePrompt();
+      return;
+    }
+
+    if (reqStatus == 'declined' && reqFrom == myId && _videoRequestPending) {
+      final key = '${call.callId}_${req?['requestedAt']}';
+      if (_handledDeclineKey != key) {
+        _handledDeclineKey = key;
+        if (mounted) {
+          setState(() => _videoRequestPending = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$_peerName declined the video call')),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _showVideoUpgradePrompt() async {
+    if (!mounted || _videoDialogOpen) return;
+    _videoDialogOpen = true;
+
+    final accept = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceOf(ctx),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ctx.responsiveSize(22)),
+          side: BorderSide(color: AppColors.borderOf(ctx)),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              Icons.videocam_rounded,
+              color: AppColors.accentOf(ctx),
+              size: ctx.responsiveSize(24),
+            ),
+            SizedBox(width: ctx.responsiveSize(10)),
+            Expanded(
+              child: Text(
+                'Switch to Video Call?',
+                style: TextStyle(
+                  color: AppColors.textPrimaryOf(ctx),
+                  fontSize: ctx.responsiveFontSize(18),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '$_peerName wants to switch this voice call to a video call.',
+          style: TextStyle(
+            color: AppColors.textSecondaryOf(ctx),
+            fontSize: ctx.responsiveFontSize(14),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Decline',
+              style: TextStyle(
+                color: AppColors.coral,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.accentOf(ctx),
+              foregroundColor: AppColors.onMint,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ctx.responsiveSize(14)),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: Icon(Icons.videocam_rounded, size: ctx.responsiveSize(18)),
+            label: const Text(
+              'Accept',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    _videoDialogOpen = false;
+    if (accept != true) {
+      await CallService.service.respondVideoUpgrade(
+        callId: widget.call.callId,
+        accept: false,
+      );
+      return;
+    }
+
+    final camStatus = await Permission.camera.request();
+    if (!camStatus.isGranted) {
+      await CallService.service.respondVideoUpgrade(
+        callId: widget.call.callId,
+        accept: false,
+      );
+      Get.snackbar(
+        'Camera Permission',
+        'Please allow Camera access to accept the video call.',
+      );
+      return;
+    }
+
+    await _enableVideoUpgrade(sendRenegotiationOffer: widget.isCaller);
+    await CallService.service.respondVideoUpgrade(
+      callId: widget.call.callId,
+      accept: true,
+    );
+  }
+
+  Future<void> _enableVideoUpgrade({
+    required bool sendRenegotiationOffer,
+  }) async {
+    if (_videoUpgradeInProgress || _peerConnection == null || _isEnding) return;
+    _videoUpgradeInProgress = true;
+
+    try {
+      final hasLocalVideoTrack =
+          _localStream?.getVideoTracks().isNotEmpty ?? false;
+      if (!hasLocalVideoTrack) {
+        final videoStream = await navigator.mediaDevices.getUserMedia({
+          'audio': false,
+          'video': {
+            'facingMode': 'user',
+            'width': {'ideal': 640},
+            'height': {'ideal': 480},
+          },
+        });
+        final videoTrack = videoStream.getVideoTracks().first;
+        await _localStream?.addTrack(videoTrack);
+        await _peerConnection!.addTrack(videoTrack, _localStream!);
+        _localRenderer.srcObject = _localStream;
+      }
+
+      _isSpeakerOn = true;
+      try {
+        await Helper.setSpeakerphoneOn(true);
+      } catch (_) {}
+
+      if (mounted) {
+        setState(() {
+          _isVideo = true;
+          _hasLocalVideo = true;
+          _isCameraOff = false;
+          _videoRequestPending = false;
+        });
+      }
+
+      // Caller always sends the renegotiation offer to avoid glare.
+      if (sendRenegotiationOffer) {
+        final offer = await _peerConnection!.createOffer({
+          'offerToReceiveAudio': 1,
+          'offerToReceiveVideo': 1,
+        });
+        await _peerConnection!.setLocalDescription(offer);
+        _lastOfferSdp = offer.sdp;
+        await CallService.service.setOffer(widget.call.callId, {
+          'type': offer.type,
+          'sdp': offer.sdp,
+        });
+      }
+    } catch (e) {
+      debugPrint('Video upgrade error: $e');
+      if (mounted) {
+        setState(() => _videoRequestPending = false);
+      }
+    } finally {
+      _videoUpgradeInProgress = false;
+    }
   }
 
   void _listenRemoteCandidates() {
@@ -426,7 +742,7 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isVideo = widget.call.isVideo;
+    final isVideo = _isVideo;
 
     return PopScope(
       canPop: false,
@@ -451,24 +767,24 @@ class _CallScreenState extends State<CallScreen> {
                     children: [
                       AuroraAvatar(
                         imageUrl: _peerImage,
-                        radius: 64,
+                        radius: context.responsiveSize(64),
                         fallbackText: _peerName,
                       ),
-                      const SizedBox(height: 24),
+                      SizedBox(height: context.responsiveSize(24)),
                       Text(
                         _peerName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textPrimary,
-                          fontSize: 28,
+                          fontSize: context.responsiveFontSize(28),
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      SizedBox(height: context.responsiveSize(8)),
                       Text(
                         _statusText,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.mint,
-                          fontSize: 16,
+                          fontSize: context.responsiveFontSize(16),
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -484,28 +800,28 @@ class _CallScreenState extends State<CallScreen> {
                 right: 0,
                 child: SafeArea(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.responsiveSize(18),
+                      vertical: context.responsiveSize(12),
                     ),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.responsiveSize(16),
+                        vertical: context.responsiveSize(10),
                       ),
                       decoration: BoxDecoration(
                         color: AppColors.surface.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(context.responsiveSize(18)),
                         border: Border.all(color: AppColors.border),
                       ),
                       child: Row(
                         children: [
                           AuroraAvatar(
                             imageUrl: _peerImage,
-                            radius: 18,
+                            radius: context.responsiveSize(18),
                             fallbackText: _peerName,
                           ),
-                          const SizedBox(width: 10),
+                          SizedBox(width: context.responsiveSize(10)),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -515,17 +831,17 @@ class _CallScreenState extends State<CallScreen> {
                                   _peerName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppColors.textPrimary,
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 15,
+                                    fontSize: context.responsiveFontSize(15),
                                   ),
                                 ),
                                 Text(
                                   _statusText,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppColors.mint,
-                                    fontSize: 12,
+                                    fontSize: context.responsiveFontSize(12),
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -543,21 +859,21 @@ class _CallScreenState extends State<CallScreen> {
               Positioned(
                 right: 16,
                 bottom: 128,
-                width: 112,
-                height: 156,
+                width: context.responsiveSize(112),
+                height: context.responsiveSize(156),
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.mint, width: 1.8),
+                    borderRadius: BorderRadius.circular(context.responsiveSize(18)),
+                    border: Border.all(color: AppColors.mint, width: context.responsiveSize(1.8)),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.45),
+                        color: const Color(0xFF000000).withValues(alpha: 0.45),
                         blurRadius: 16,
                       ),
                     ],
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(context.responsiveSize(16)),
                     child: RTCVideoView(
                       _localRenderer,
                       mirror: true,
@@ -575,17 +891,17 @@ class _CallScreenState extends State<CallScreen> {
               child: SafeArea(
                 top: false,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.responsiveSize(14),
+                    vertical: context.responsiveSize(12),
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.surface.withValues(alpha: 0.9),
-                    borderRadius: BorderRadius.circular(28),
+                    borderRadius: BorderRadius.circular(context.responsiveSize(28)),
                     border: Border.all(color: AppColors.border),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
+                        color: const Color(0xFF000000).withValues(alpha: 0.4),
                         blurRadius: 24,
                       ),
                     ],
@@ -620,20 +936,29 @@ class _CallScreenState extends State<CallScreen> {
                           icon: Icons.cameraswitch_rounded,
                           onTap: _switchCamera,
                         ),
+                      ] else ...[
+                        _ControlButton(
+                          icon: _videoRequestPending
+                              ? Icons.hourglass_top_rounded
+                              : Icons.videocam_rounded,
+                          isActive: _videoRequestPending,
+                          activeColor: AppColors.mint,
+                          onTap: _requestVideoUpgrade,
+                        ),
                       ],
                       GestureDetector(
                         onTap: () => _endCall(),
                         child: Container(
-                          width: 56,
-                          height: 56,
+                          width: context.responsiveSize(56),
+                          height: context.responsiveSize(56),
                           decoration: const BoxDecoration(
                             color: AppColors.coral,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.call_end_rounded,
-                            color: Colors.white,
-                            size: 26,
+                            color: const Color(0xFFFFFFFF),
+                            size: context.responsiveSize(26),
                           ),
                         ),
                       ),
@@ -667,8 +992,8 @@ class _ControlButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 50,
-        height: 50,
+        width: context.responsiveSize(50),
+        height: context.responsiveSize(50),
         decoration: BoxDecoration(
           color: isActive
               ? activeColor.withValues(alpha: 0.25)
@@ -681,7 +1006,7 @@ class _ControlButton extends StatelessWidget {
         child: Icon(
           icon,
           color: isActive ? activeColor : AppColors.textPrimary,
-          size: 23,
+          size: context.responsiveSize(23),
         ),
       ),
     );

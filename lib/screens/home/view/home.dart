@@ -1,17 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:chat_app/controllers/home_controller.dart';
 import 'package:chat_app/models/call_model.dart';
+import 'package:chat_app/models/group_call_model.dart';
+import 'package:chat_app/models/group_model.dart';
 import 'package:chat_app/models/user_model.dart';
 import 'package:chat_app/routes/routes.dart';
 import 'package:chat_app/screens/call/incoming_call_screen.dart';
+import 'package:chat_app/screens/group/view/group_chat_screen.dart';
+import 'package:chat_app/screens/group/view/incoming_group_call_screen.dart';
 import 'package:chat_app/services/call_service.dart';
 import 'package:chat_app/services/euth_service.dart';
 import 'package:chat_app/services/firestore_service.dart';
+import 'package:chat_app/services/group_call_service.dart';
+import 'package:chat_app/services/notification_service.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -20,17 +29,39 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
+enum _HomeTab { all, chats, groups }
+
 class _HomeState extends State<Home> {
   final HomeController _homeController = HomeController();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  _HomeTab _selectedTab = _HomeTab.all;
   StreamSubscription<CallModel?>? _incomingCallSub;
+  StreamSubscription<GroupCallModel?>? _incomingGroupCallSub;
+  StreamSubscription<List<CallModel>>? _missedCallAlertSub;
+  StreamSubscription<List<CallModel>>? _declinedCallAlertSub;
   String? _lastShownCallId;
+  String? _lastShownGroupCallId;
+  bool _receivedCallsSeeded = false;
+  bool _outgoingCallsSeeded = false;
+  final Set<String> _notifiedCallStatusIds = {};
+  final Set<String> _notifiedMsgIds = {};
+  final Set<String> _seededPeerChats = {};
+
+  String get _currentUserId {
+    final u = AuthService.authServices.currentUser;
+    if (u == null) return '';
+    return (u.email?.isNotEmpty ?? false) ? u.email! : u.uid;
+  }
 
   @override
   void initState() {
     super.initState();
     _listenForIncomingCalls();
+    Notifications.notifications.saveCurrentUserToken();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Notifications.notifications.consumePendingNotification();
+    });
   }
 
   void _listenForIncomingCalls() {
@@ -44,20 +75,199 @@ class _HomeState extends State<Home> {
       if (_lastShownCallId == call.callId) return;
 
       _lastShownCallId = call.callId;
+      final callerLabel = FireStoreService.formatDisplayName(
+        call.callerName,
+        fallbackId: call.callerId,
+      );
+      Notifications.notifications.showLocalNotification(
+        id: call.callId.hashCode & 0x7FFFFFFF,
+        title: call.isVideo
+            ? 'Incoming video call from $callerLabel'
+            : 'Incoming voice call from $callerLabel',
+        body: 'Tap to answer',
+        isCall: true,
+        payload: jsonEncode({
+          'type': 'call',
+          'callId': call.callId,
+          'isVideo': '${call.isVideo}',
+        }),
+      );
       Get.to(() => IncomingCallScreen(call: call));
+    });
+
+    _incomingGroupCallSub =
+        GroupCallService.service.listenIncomingGroupCalls(myId).listen((call) {
+      if (!mounted || call == null) return;
+      if (CallService.service.isCallScreenOpen) return;
+      if (_lastShownGroupCallId == call.callId) return;
+
+      _lastShownGroupCallId = call.callId;
+      final hostLabel = FireStoreService.formatDisplayName(
+        call.hostName,
+        fallbackId: call.hostId,
+      );
+      Notifications.notifications.showLocalNotification(
+        id: call.callId.hashCode & 0x7FFFFFFF,
+        title: call.isVideo
+            ? 'Group Video Call • ${call.groupName}'
+            : 'Group Voice Call • ${call.groupName}',
+        body: '$hostLabel started a call • Tap to join',
+        isCall: true,
+        payload: jsonEncode({
+          'type': 'group_call',
+          'callId': call.callId,
+          'groupId': call.groupId,
+          'isVideo': '${call.isVideo}',
+        }),
+      );
+      Get.to(() => IncomingGroupCallScreen(call: call));
+    });
+
+    // Live local alerts for missed incoming calls (even when FCM key isn't active).
+    _missedCallAlertSub =
+        CallService.service.listenReceivedCalls(myId).listen((calls) {
+      if (!_receivedCallsSeeded) {
+        _receivedCallsSeeded = true;
+        for (final c in calls) {
+          if (c.status == 'missed' || c.status == 'declined') {
+            _notifiedCallStatusIds.add('missed_${c.callId}');
+          }
+        }
+        return;
+      }
+      for (final c in calls) {
+        final key = 'missed_${c.callId}';
+        if (c.status == 'missed' && _notifiedCallStatusIds.add(key)) {
+          final kind = c.isVideo ? 'video call' : 'voice call';
+          final callerLabel = FireStoreService.formatDisplayName(
+            c.callerName,
+            fallbackId: c.callerId,
+          );
+          Notifications.notifications.showLocalNotification(
+            id: key.hashCode & 0x7FFFFFFF,
+            title: 'Missed $kind',
+            body: 'You missed a $kind from $callerLabel',
+            isCall: false,
+            payload: jsonEncode({'type': 'chat', 'senderId': c.callerId}),
+          );
+        }
+      }
+    });
+
+    // Live local alerts when receiver cuts/declines your outgoing call.
+    _declinedCallAlertSub =
+        CallService.service.listenOutgoingCalls(myId).listen((calls) {
+      if (!_outgoingCallsSeeded) {
+        _outgoingCallsSeeded = true;
+        for (final c in calls) {
+          if (c.status == 'declined') {
+            _notifiedCallStatusIds.add('declined_${c.callId}');
+          }
+        }
+        return;
+      }
+      for (final c in calls) {
+        final key = 'declined_${c.callId}';
+        if (c.status == 'declined' && _notifiedCallStatusIds.add(key)) {
+          final kind = c.isVideo ? 'video call' : 'voice call';
+          final receiverLabel = FireStoreService.formatDisplayName(
+            c.receiverName,
+            fallbackId: c.receiverId,
+          );
+          Notifications.notifications.showLocalNotification(
+            id: key.hashCode & 0x7FFFFFFF,
+            title: 'Call declined',
+            body: '$receiverLabel cut your $kind',
+            isCall: false,
+            payload: jsonEncode({'type': 'chat', 'senderId': c.receiverId}),
+          );
+        }
+      }
     });
   }
 
   @override
   void dispose() {
     _incomingCallSub?.cancel();
+    _incomingGroupCallSub?.cancel();
+    _missedCallAlertSub?.cancel();
+    _declinedCallAlertSub?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openJoinGroupDialog() async {
+    final result = await showDialog<({GroupModel group, bool alreadyMember})>(
+      context: context,
+      builder: (_) => const _JoinGroupDialog(),
+    );
+    if (result == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.alreadyMember
+              ? 'You are already in "${result.group.name}"'
+              : 'Joined "${result.group.name}"!',
+        ),
+      ),
+    );
+    Get.to(() => GroupChatScreen(group: result.group));
+  }
+
+  String _formatChatTime(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final msgDay = DateTime(dt.year, dt.month, dt.day);
+    final diffDays = today.difference(msgDay).inDays;
+
+    if (diffDays == 0) {
+      final hour = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+      final min = dt.minute.toString().padLeft(2, '0');
+      final period = dt.hour >= 12 ? 'PM' : 'AM';
+      return '$hour:$min $period';
+    }
+    if (diffDays == 1) return 'Yesterday';
+    return '${dt.day}/${dt.month}';
+  }
+
+  String _formatCallPreview(String rawJson, bool sentByMe) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is Map) {
+        final isVideo = decoded['isVideo'] == true;
+        final status = decoded['status']?.toString() ?? 'ended';
+        final durationSec = decoded['durationSec'] is int
+            ? decoded['durationSec'] as int
+            : int.tryParse(decoded['durationSec']?.toString() ?? '') ?? 0;
+        final icon = isVideo ? '📹' : '📞';
+        final kind = isVideo ? 'Video call' : 'Voice call';
+
+        if (status == 'ringing') {
+          return '$icon ${sentByMe ? 'Calling...' : 'Incoming $kind'}';
+        }
+        if (status == 'accepted') return '$icon Ongoing $kind';
+        if (status == 'declined') {
+          return '$icon ${sentByMe ? 'Call declined' : 'Declined $kind'}';
+        }
+        if (status == 'missed') {
+          return '$icon ${sentByMe ? 'No answer' : 'Missed $kind'}';
+        }
+        if (durationSec > 0) {
+          final m = (durationSec ~/ 60).toString().padLeft(2, '0');
+          final s = (durationSec % 60).toString().padLeft(2, '0');
+          return '$icon $kind • $m:$s';
+        }
+        return '$icon $kind';
+      }
+    } catch (_) {}
+    return '📞 Call';
   }
 
   @override
   Widget build(BuildContext context) {
     final currentUser = AuthService.authServices.currentUser;
+    final accent = AppColors.accentOf(context);
+    final myId = _currentUserId;
 
     return Scaffold(
       drawer: Drawer(
@@ -73,23 +283,25 @@ class _HomeState extends State<Home> {
                 final email = (data?['email'] as String?)?.isNotEmpty == true
                     ? data!['email'] as String
                     : (currentUser?.email ?? '');
+                final phone = (data?['phone'] as String?)?.trim() ?? '';
                 final photo = currentUser?.photoURL ??
                     (data?['image'] as String? ?? '');
+                final dark = AppColors.isDark(context);
 
                 return Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(20, 56, 20, 24),
+                  padding: EdgeInsets.fromLTRB(context.responsiveSize(20), context.responsiveSize(56), context.responsiveSize(20), context.responsiveSize(24)),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        AppColors.iris.withValues(alpha: 0.45),
-                        AppColors.surfaceAlt,
+                        AppColors.iris.withValues(alpha: dark ? 0.45 : 0.18),
+                        AppColors.surfaceAltOf(context),
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    border: const Border(
-                      bottom: BorderSide(color: AppColors.border),
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.borderOf(context)),
                     ),
                   ),
                   child: Column(
@@ -97,25 +309,35 @@ class _HomeState extends State<Home> {
                     children: [
                       AuroraAvatar(
                         imageUrl: photo,
-                        radius: 34,
+                        radius: context.responsiveSize(34),
                         fallbackText: name,
                       ),
-                      const SizedBox(height: 16),
+                      SizedBox(height: context.responsiveSize(16)),
                       Text(
                         name,
-                        style: const TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 20,
+                        style: TextStyle(
+                          color: AppColors.textPrimaryOf(context),
+                          fontSize: context.responsiveFontSize(20),
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                       if (email.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        SizedBox(height: context.responsiveSize(4)),
                         Text(
                           email,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
+                          style: TextStyle(
+                            color: AppColors.textSecondaryOf(context),
+                            fontSize: context.responsiveFontSize(13),
+                          ),
+                        ),
+                      ],
+                      if (phone.isNotEmpty) ...[
+                        SizedBox(height: context.responsiveSize(2)),
+                        Text(
+                          phone,
+                          style: TextStyle(
+                            color: AppColors.textMutedOf(context),
+                            fontSize: context.responsiveFontSize(12.5),
                           ),
                         ),
                       ],
@@ -124,34 +346,163 @@ class _HomeState extends State<Home> {
                 );
               },
             ),
-            const SizedBox(height: 12),
+            SizedBox(height: context.responsiveSize(12)),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
               child: ListTile(
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(context.responsiveSize(16)),
                 ),
-                tileColor: AppColors.surfaceAlt,
-                leading: const Icon(
+                tileColor: AppColors.surfaceAltOf(context),
+                leading: Icon(
                   Icons.chat_bubble_outline_rounded,
-                  color: AppColors.mint,
+                  color: accent,
                 ),
-                title: const Text(
+                title: Text(
                   "Messages",
                   style: TextStyle(
-                    color: AppColors.textPrimary,
+                    color: AppColors.textPrimaryOf(context),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 onTap: () => Navigator.pop(context),
               ),
             ),
-            const Spacer(),
+            SizedBox(height: context.responsiveSize(8)),
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
               child: ListTile(
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(context.responsiveSize(16)),
+                  side: BorderSide(color: AppColors.borderOf(context)),
+                ),
+                tileColor:
+                    AppColors.surfaceAltOf(context).withValues(alpha: 0.55),
+                leading: const Icon(
+                  Icons.history_rounded,
+                  color: AppColors.cyan,
+                ),
+                title: Text(
+                  "Call History",
+                  style: TextStyle(
+                    color: AppColors.textPrimaryOf(context),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textMutedOf(context),
+                  size: context.responsiveSize(18),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  Get.toNamed(Routes.callHistory);
+                },
+              ),
+            ),
+            SizedBox(height: context.responsiveSize(8)),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(context.responsiveSize(16)),
+                  side: BorderSide(color: AppColors.borderOf(context)),
+                ),
+                tileColor:
+                    AppColors.surfaceAltOf(context).withValues(alpha: 0.55),
+                leading: const Icon(
+                  Icons.group_add_rounded,
+                  color: AppColors.iris,
+                ),
+                title: Text(
+                  "New Group",
+                  style: TextStyle(
+                    color: AppColors.textPrimaryOf(context),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textMutedOf(context),
+                  size: context.responsiveSize(18),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  Get.toNamed(Routes.createGroup);
+                },
+              ),
+            ),
+            SizedBox(height: context.responsiveSize(8)),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(context.responsiveSize(16)),
+                  side: BorderSide(color: AppColors.borderOf(context)),
+                ),
+                tileColor:
+                    AppColors.surfaceAltOf(context).withValues(alpha: 0.55),
+                leading: Icon(
+                  Icons.login_rounded,
+                  color: accent,
+                ),
+                title: Text(
+                  "Join Group by ID",
+                  style: TextStyle(
+                    color: AppColors.textPrimaryOf(context),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textMutedOf(context),
+                  size: context.responsiveSize(18),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openJoinGroupDialog();
+                },
+              ),
+            ),
+            SizedBox(height: context.responsiveSize(8)),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(context.responsiveSize(16)),
+                  side: BorderSide(color: AppColors.borderOf(context)),
+                ),
+                tileColor:
+                    AppColors.surfaceAltOf(context).withValues(alpha: 0.55),
+                leading: const Icon(
+                  Icons.settings_outlined,
+                  color: AppColors.cyan,
+                ),
+                title: Text(
+                  "Settings",
+                  style: TextStyle(
+                    color: AppColors.textPrimaryOf(context),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textMutedOf(context),
+                  size: context.responsiveSize(18),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await Get.toNamed(Routes.settings);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ),
+            const Spacer(),
+            Padding(
+              padding: EdgeInsets.all(context.responsiveSize(16)),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(context.responsiveSize(16)),
                   side: BorderSide(
                     color: AppColors.coral.withValues(alpha: 0.4),
                   ),
@@ -182,27 +533,29 @@ class _HomeState extends State<Home> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Top bar
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                padding: EdgeInsets.fromLTRB(context.responsiveSize(16), context.responsiveSize(12), context.responsiveSize(16), context.responsiveSize(8)),
                 child: Row(
                   children: [
                     Builder(
                       builder: (ctx) => Container(
                         decoration: BoxDecoration(
-                          color: AppColors.surfaceAlt,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.border),
+                          color: AppColors.surfaceAltOf(context),
+                          borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                          border:
+                              Border.all(color: AppColors.borderOf(context)),
                         ),
                         child: IconButton(
                           onPressed: () => Scaffold.of(ctx).openDrawer(),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.menu_rounded,
-                            color: AppColors.textPrimary,
+                            color: AppColors.textPrimaryOf(context),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    SizedBox(width: context.responsiveSize(14)),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -210,45 +563,91 @@ class _HomeState extends State<Home> {
                           ShaderMask(
                             shaderCallback: (bounds) =>
                                 AppColors.primaryGradient.createShader(bounds),
-                            child: const Text(
+                            child: Text(
                               'Messages',
                               style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 24,
+                                color: const Color(0xFFFFFFFF),
+                                fontSize: context.responsiveFontSize(24),
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.5,
                               ),
                             ),
                           ),
-                          const Text(
-                            'Tap anyone to start chatting',
+                          Text(
+                            'Chats, unread alerts & groups',
                             style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 12,
+                              color: AppColors.textMutedOf(context),
+                              fontSize: context.responsiveFontSize(12),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    AuroraAvatar(
-                      imageUrl: currentUser?.photoURL,
-                      radius: 20,
-                      fallbackText:
-                          currentUser?.displayName ?? currentUser?.email ?? 'U',
+                    Container(
+                      margin: EdgeInsets.only(right: context.responsiveSize(8)),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceAltOf(context),
+                        borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                        border: Border.all(color: AppColors.borderOf(context)),
+                      ),
+                      child: IconButton(
+                        tooltip: 'New Group',
+                        onPressed: () => Get.toNamed(Routes.callHistory),
+                        icon: Icon(
+                          Icons.call,
+                          color: accent,
+                          size: context.responsiveSize(21),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      margin: EdgeInsets.only(right: context.responsiveSize(10)),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceAltOf(context),
+                        borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                        border: Border.all(color: AppColors.borderOf(context)),
+                      ),
+                      child: IconButton(
+                        tooltip: 'New Group',
+                        onPressed: () => Get.toNamed(Routes.createGroup),
+                        icon: Icon(
+                          Icons.group_add_rounded,
+                          color: accent,
+                          size: context.responsiveSize(21),
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () async {
+                        await Get.toNamed(Routes.settings);
+                        if (mounted) setState(() {});
+                      },
+                      child: Tooltip(
+                        message: 'Settings',
+                        child: AuroraAvatar(
+                          imageUrl: currentUser?.photoURL,
+                          radius: context.responsiveSize(20),
+                          fallbackText: currentUser?.displayName ??
+                              currentUser?.email ??
+                              'U',
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
+
+              // Search bar
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                padding: EdgeInsets.fromLTRB(context.responsiveSize(16), context.responsiveSize(6), context.responsiveSize(16), context.responsiveSize(10)),
                 child: TextField(
                   controller: _searchController,
                   onChanged: (value) {
                     setState(() => _searchQuery = value.trim().toLowerCase());
                   },
-                  style: const TextStyle(color: AppColors.textPrimary),
+                  style: TextStyle(color: AppColors.textPrimaryOf(context)),
                   decoration: InputDecoration(
-                    hintText: 'Search people...',
+                    hintText: 'Search people or groups...',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
@@ -256,159 +655,227 @@ class _HomeState extends State<Home> {
                               _searchController.clear();
                               setState(() => _searchQuery = '');
                             },
-                            icon: const Icon(Icons.close_rounded, size: 18),
+                            icon: Icon(Icons.close_rounded, size: context.responsiveSize(18)),
                           )
                         : null,
                   ),
                 ),
               ),
-              Expanded(
-                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FireStoreService.service.fetchUsers(),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Center(
-                        child: Text(
-                          "Error : ${snapshot.error}",
-                          style: const TextStyle(color: AppColors.coral),
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return const Center(
-                        child: CircularProgressIndicator(),
-                      );
-                    }
 
-                    final allUsers = snapshot.data!.docs
-                        .map((e) => UserModel.fromMap(data: e.data()))
-                        .where((u) {
-                      if (_searchQuery.isEmpty) return true;
-                      return u.name.toLowerCase().contains(_searchQuery) ||
-                          u.email.toLowerCase().contains(_searchQuery);
-                    }).toList();
-
-                    if (allUsers.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: const Icon(
-                                Icons.forum_outlined,
-                                size: 38,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            const Text(
-                              'No users found',
-                              style: TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Invite friends or try another search',
-                              style: TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                      itemCount: allUsers.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final user = allUsers[index];
-                        return Material(
-                          color: AppColors.surface.withValues(alpha: 0.9),
-                          borderRadius: BorderRadius.circular(22),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(22),
-                            onTap: () => Get.toNamed(Routes.chat, arguments: user),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(22),
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: Row(
-                                children: [
-                                  AuroraAvatar(
-                                    imageUrl: user.image,
-                                    radius: 25,
-                                    fallbackText: user.name.isNotEmpty
-                                        ? user.name
-                                        : user.email,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          user.name.isNotEmpty
-                                              ? user.name
-                                              : 'User',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: AppColors.textPrimary,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          user.email.isNotEmpty
-                                              ? user.email
-                                              : 'Tap to start a conversation',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: AppColors.textSecondary,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          AppColors.mint.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Icon(
-                                      Icons.arrow_forward_ios_rounded,
-                                      size: 14,
-                                      color: AppColors.mint,
-                                    ),
-                                  ),
-                                ],
-                              ),
+              // Filter chips: All | Chats | Groups
+              Padding(
+                padding: EdgeInsets.fromLTRB(context.responsiveSize(16), 0, context.responsiveSize(16), context.responsiveSize(10)),
+                child: Row(
+                  children: [
+                    _FilterChipPill(
+                      label: 'All',
+                      selected: _selectedTab == _HomeTab.all,
+                      accent: accent,
+                      onTap: () => setState(() => _selectedTab = _HomeTab.all),
+                    ),
+                    SizedBox(width: context.responsiveSize(8)),
+                    _FilterChipPill(
+                      label: 'Chats',
+                      selected: _selectedTab == _HomeTab.chats,
+                      accent: accent,
+                      onTap: () =>
+                          setState(() => _selectedTab = _HomeTab.chats),
+                    ),
+                    SizedBox(width: context.responsiveSize(8)),
+                    _FilterChipPill(
+                      label: 'Groups',
+                      selected: _selectedTab == _HomeTab.groups,
+                      accent: accent,
+                      onTap: () =>
+                          setState(() => _selectedTab = _HomeTab.groups),
+                    ),
+                    const Spacer(),
+                    Material(
+                      color: AppColors.iris.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                        onTap: _openJoinGroupDialog,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: context.responsiveSize(12),
+                            vertical: context.responsiveSize(7),
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                            border: Border.all(
+                              color: AppColors.iris.withValues(alpha: 0.45),
                             ),
                           ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.tag_rounded,
+                                size: context.responsiveSize(15),
+                                color: AppColors.iris,
+                              ),
+                              SizedBox(width: context.responsiveSize(4)),
+                              Text(
+                                'Join ID',
+                                style: TextStyle(
+                                  color: AppColors.iris,
+                                  fontSize: context.responsiveFontSize(12.5),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Combined Users + Groups List
+              Expanded(
+                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: myId.isEmpty
+                      ? null
+                      : FireStoreService.service.fetchUserGroups(myId),
+                  builder: (context, groupSnap) {
+                    final allGroups = (groupSnap.data?.docs ?? [])
+                        .map((d) => GroupModel.fromMap(id: d.id, data: d.data()))
+                        .where((g) {
+                      if (_searchQuery.isEmpty) return true;
+                      return g.name.toLowerCase().contains(_searchQuery) ||
+                          g.description.toLowerCase().contains(_searchQuery);
+                    }).toList()
+                      ..sort((a, b) {
+                        final ta = a.lastMessageTime ?? a.createdAt;
+                        final tb = b.lastMessageTime ?? b.createdAt;
+                        return tb.compareTo(ta);
+                      });
+
+                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream: FireStoreService.service.fetchUsers(),
+                      builder: (context, userSnap) {
+                        if (userSnap.hasError) {
+                          return Center(
+                            child: Text(
+                              "Error : ${userSnap.error}",
+                              style: const TextStyle(color: AppColors.coral),
+                            ),
+                          );
+                        }
+                        if (!userSnap.hasData) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+
+                        final allUsers = userSnap.data!.docs
+                            .map((e) => UserModel.fromMap(data: e.data()))
+                            .where((u) {
+                          if (_searchQuery.isEmpty) return true;
+                          return u.name.toLowerCase().contains(_searchQuery) ||
+                              u.email.toLowerCase().contains(_searchQuery);
+                        }).toList();
+
+                        final showGroups = _selectedTab == _HomeTab.all ||
+                            _selectedTab == _HomeTab.groups;
+                        final showChats = _selectedTab == _HomeTab.all ||
+                            _selectedTab == _HomeTab.chats;
+
+                        final groupsToShow =
+                            showGroups ? allGroups : <GroupModel>[];
+                        final usersToShow =
+                            showChats ? allUsers : <UserModel>[];
+
+                        if (groupsToShow.isEmpty && usersToShow.isEmpty) {
+                          return Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: EdgeInsets.all(context.responsiveSize(20)),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceOf(context),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                        color: AppColors.borderOf(context)),
+                                  ),
+                                  child: Icon(
+                                    _selectedTab == _HomeTab.groups
+                                        ? Icons.groups_outlined
+                                        : Icons.forum_outlined,
+                                    size: context.responsiveSize(38),
+                                    color: AppColors.textMutedOf(context),
+                                  ),
+                                ),
+                                SizedBox(height: context.responsiveSize(14)),
+                                Text(
+                                  _selectedTab == _HomeTab.groups
+                                      ? 'No groups yet'
+                                      : 'No users found',
+                                  style: TextStyle(
+                                    color: AppColors.textPrimaryOf(context),
+                                    fontSize: context.responsiveFontSize(16),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                SizedBox(height: context.responsiveSize(6)),
+                                if (_selectedTab == _HomeTab.groups)
+                                  TextButton.icon(
+                                    onPressed: () =>
+                                        Get.toNamed(Routes.createGroup),
+                                    icon: Icon(Icons.group_add_rounded,
+                                        color: accent),
+                                    label: Text(
+                                      'Create your first group',
+                                      style: TextStyle(
+                                        color: accent,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    'Invite friends or try another search',
+                                    style: TextStyle(
+                                      color: AppColors.textMutedOf(context),
+                                      fontSize: context.responsiveFontSize(13),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        return ListView(
+                          padding: EdgeInsets.fromLTRB(context.responsiveSize(16), context.responsiveSize(2), context.responsiveSize(16), context.responsiveSize(24)),
+                          children: [
+                            if (groupsToShow.isNotEmpty) ...[
+                              _sectionHeader(
+                                'GROUPS (${groupsToShow.length})',
+                              ),
+                              ...groupsToShow.map(
+                                (g) => Padding(
+                                  padding: EdgeInsets.only(bottom: context.responsiveSize(10)),
+                                  child: _buildGroupTile(g, myId, accent),
+                                ),
+                              ),
+                              SizedBox(height: context.responsiveSize(8)),
+                            ],
+                            if (usersToShow.isNotEmpty) ...[
+                              if (groupsToShow.isNotEmpty)
+                                _sectionHeader(
+                                  'DIRECT MESSAGES (${usersToShow.length})',
+                                ),
+                              ...usersToShow.map(
+                                (u) => Padding(
+                                  padding: EdgeInsets.only(bottom: context.responsiveSize(10)),
+                                  child: _buildUserTile(u, myId, accent),
+                                ),
+                              ),
+                            ],
+                          ],
                         );
                       },
                     );
@@ -419,6 +886,556 @@ class _HomeState extends State<Home> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _sectionHeader(String label) {
+    return Padding(
+      padding: EdgeInsets.only(left: context.responsiveSize(6), bottom: context.responsiveSize(8)),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: AppColors.textMutedOf(context),
+          fontSize: context.responsiveFontSize(11),
+          fontWeight: FontWeight.w800,
+          letterSpacing: 1.2,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGroupTile(GroupModel group, String myId, Color accent) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FireStoreService.service.fetchGroupUnreadSummary(group.id),
+      builder: (context, snap) {
+        final docs = snap.data?.docs ?? [];
+        int unreadCount = 0;
+        for (final d in docs) {
+          final data = d.data();
+          final sender = data['sender']?.toString() ?? '';
+          final seenBy = (data['seenBy'] is List)
+              ? (data['seenBy'] as List).map((e) => e.toString()).toList()
+              : <String>[];
+          if (sender != myId && !seenBy.contains(myId)) {
+            unreadCount++;
+          }
+        }
+
+        final hasUnread = unreadCount > 0;
+        final preview = group.lastMessage.isNotEmpty
+            ? (group.lastMessageType == 'system'
+                ? group.lastMessage
+                : '${group.lastSender == myId ? "You" : group.lastSenderName}: ${group.lastMessage}')
+            : '${group.members.length} members';
+        final timeLabel = group.lastMessageTime != null
+            ? _formatChatTime(group.lastMessageTime!.toDate())
+            : '';
+
+        return Material(
+          color: AppColors.surfaceOf(context)
+              .withValues(alpha: AppColors.isDark(context) ? 0.92 : 0.98),
+          borderRadius: BorderRadius.circular(context.responsiveSize(22)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(context.responsiveSize(22)),
+            onTap: () => Get.to(() => GroupChatScreen(group: group)),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(14), vertical: context.responsiveSize(12)),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(context.responsiveSize(22)),
+                border: Border.all(
+                  color: hasUnread
+                      ? accent.withValues(alpha: 0.65)
+                      : AppColors.borderOf(context),
+                  width: hasUnread ? 1.4 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  GroupAvatar(
+                    imageData: group.image,
+                    radius: context.responsiveSize(25),
+                  ),
+                  SizedBox(width: context.responsiveSize(14)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                group.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColors.textPrimaryOf(context),
+                                  fontSize: context.responsiveFontSize(16),
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (timeLabel.isNotEmpty)
+                              Text(
+                                timeLabel,
+                                style: TextStyle(
+                                  color: hasUnread
+                                      ? accent
+                                      : AppColors.textMutedOf(context),
+                                  fontSize: context.responsiveFontSize(11),
+                                  fontWeight: hasUnread
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                          ],
+                        ),
+                        SizedBox(height: context.responsiveSize(4)),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: hasUnread
+                                      ? AppColors.textPrimaryOf(context)
+                                      : AppColors.textSecondaryOf(context),
+                                  fontSize: context.responsiveFontSize(13),
+                                  fontWeight: hasUnread
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                            if (hasUnread) ...[
+                              SizedBox(width: context.responsiveSize(8)),
+                              _UnreadBadge(count: unreadCount),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildUserTile(UserModel user, String myId, Color accent) {
+    final otherId = user.email.isNotEmpty ? user.email : user.uid;
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: myId.isEmpty
+          ? null
+          : FireStoreService.service
+              .fetchChatSummary(sender: myId, receiver: otherId),
+      builder: (context, snap) {
+        final docs = snap.data?.docs ?? [];
+        int unreadCount = 0;
+        String preview = user.email.isNotEmpty
+            ? user.email
+            : 'Tap to start a conversation';
+        String timeLabel = '';
+
+        if (docs.isNotEmpty) {
+          final latest = docs.first.data();
+          final latestSender = latest['sender']?.toString() ?? '';
+          final latestType = latest['type']?.toString() ?? 'text';
+          final latestMsg = latest['msg']?.toString() ?? '';
+          final prefix = latestSender == myId ? 'You: ' : '';
+          if (latestType == 'call') {
+            preview = _formatCallPreview(latestMsg, latestSender == myId);
+          } else if (latestType == 'image') {
+            preview = '$prefix📷 Photo';
+          } else {
+            preview = '$prefix$latestMsg';
+          }
+
+          if (latest['time'] is Timestamp) {
+            timeLabel = _formatChatTime((latest['time'] as Timestamp).toDate());
+          }
+
+          for (final d in docs) {
+            final data = d.data();
+            final s = data['sender']?.toString() ?? '';
+            final status = data['status']?.toString() ?? 'unseen';
+            if (s != myId && status != 'seen') {
+              unreadCount++;
+            }
+          }
+
+          // Trigger a live local notification for newly arriving unread messages
+          // while the user is not currently viewing this chat.
+          if (!_seededPeerChats.contains(otherId)) {
+            if (snap.hasData) {
+              _seededPeerChats.add(otherId);
+              for (final d in docs) {
+                _notifiedMsgIds.add(d.id);
+              }
+            }
+          } else if (latestSender != myId &&
+              latest['status']?.toString() != 'seen' &&
+              latestType != 'call' &&
+              Notifications.notifications.activeChatPeerId != otherId) {
+            final latestId = docs.first.id;
+            if (_notifiedMsgIds.add(latestId)) {
+              final body = latestType == 'image' ? '📷 Sent a photo' : latestMsg;
+              Notifications.notifications.showLocalNotification(
+                id: latestId.hashCode & 0x7FFFFFFF,
+                title: FireStoreService.formatDisplayName(
+                  user.name,
+                  fallbackId: otherId,
+                ),
+                body: body,
+                isCall: false,
+                payload: jsonEncode({
+                  'type': 'chat',
+                  'senderId': otherId,
+                  'receiverId': myId,
+                }),
+              );
+            }
+          }
+        }
+
+        final hasUnread = unreadCount > 0;
+
+        return Material(
+          color: AppColors.surfaceOf(context)
+              .withValues(alpha: AppColors.isDark(context) ? 0.9 : 0.98),
+          borderRadius: BorderRadius.circular(context.responsiveSize(22)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(context.responsiveSize(22)),
+            onTap: () => Get.toNamed(Routes.chat, arguments: user),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(14), vertical: context.responsiveSize(12)),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(context.responsiveSize(22)),
+                border: Border.all(
+                  color: hasUnread
+                      ? accent.withValues(alpha: 0.65)
+                      : AppColors.borderOf(context),
+                  width: hasUnread ? 1.4 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  AuroraAvatar(
+                    imageUrl: user.image,
+                    radius: context.responsiveSize(25),
+                    fallbackText:
+                        user.name.isNotEmpty ? user.name : user.email,
+                  ),
+                  SizedBox(width: context.responsiveSize(14)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                user.name.isNotEmpty ? user.name : 'User',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColors.textPrimaryOf(context),
+                                  fontSize: context.responsiveFontSize(16),
+                                  fontWeight: hasUnread
+                                      ? FontWeight.w800
+                                      : FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (timeLabel.isNotEmpty)
+                              Text(
+                                timeLabel,
+                                style: TextStyle(
+                                  color: hasUnread
+                                      ? accent
+                                      : AppColors.textMutedOf(context),
+                                  fontSize: context.responsiveFontSize(11),
+                                  fontWeight: hasUnread
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                          ],
+                        ),
+                        SizedBox(height: context.responsiveSize(4)),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: hasUnread
+                                      ? AppColors.textPrimaryOf(context)
+                                      : AppColors.textSecondaryOf(context),
+                                  fontSize: context.responsiveFontSize(13),
+                                  fontWeight: hasUnread
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                            if (hasUnread) ...[
+                              SizedBox(width: context.responsiveSize(8)),
+                              _UnreadBadge(count: unreadCount),
+                            ] else ...[
+                              SizedBox(width: context.responsiveSize(8)),
+                              Container(
+                                padding: EdgeInsets.all(context.responsiveSize(7)),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(context.responsiveSize(11)),
+                                ),
+                                child: Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  size: context.responsiveSize(13),
+                                  color: accent,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UnreadBadge extends StatelessWidget {
+  final int count;
+
+  const _UnreadBadge({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = count > 99 ? '99+' : '$count';
+    return Container(
+      constraints: const BoxConstraints(minWidth: 23, minHeight: 23),
+      padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(6), vertical: context.responsiveSize(2)),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: AppColors.primaryGradient,
+        borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.mint.withValues(alpha: 0.35),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: AppColors.onMint,
+          fontSize: context.responsiveFontSize(11.5),
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterChipPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _FilterChipPill({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected
+          ? accent.withValues(alpha: 0.16)
+          : AppColors.surfaceAltOf(context),
+      borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(16), vertical: context.responsiveSize(7)),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+            border: Border.all(
+              color: selected ? accent : AppColors.borderOf(context),
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? accent : AppColors.textSecondaryOf(context),
+              fontSize: context.responsiveFontSize(13),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JoinGroupDialog extends StatefulWidget {
+  const _JoinGroupDialog();
+
+  @override
+  State<_JoinGroupDialog> createState() => _JoinGroupDialogState();
+}
+
+class _JoinGroupDialogState extends State<_JoinGroupDialog> {
+  final TextEditingController _idCtrl = TextEditingController();
+  bool _joining = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _idCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isNotEmpty) {
+      _idCtrl.text = text;
+      setState(() => _error = null);
+    }
+  }
+
+  Future<void> _submit() async {
+    final input = _idCtrl.text.trim();
+    if (input.isEmpty) {
+      setState(() => _error = 'Please enter a Group ID');
+      return;
+    }
+
+    setState(() {
+      _joining = true;
+      _error = null;
+    });
+
+    try {
+      final res = await FireStoreService.service.joinGroupById(input);
+      if (!mounted) return;
+      Navigator.pop(context, res);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _joining = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accentOf(context);
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(Icons.group_add_rounded, color: accent),
+          SizedBox(width: context.responsiveSize(10)),
+          Text(
+            'Join Group by ID',
+            style: TextStyle(
+              color: AppColors.textPrimaryOf(context),
+              fontSize: context.responsiveFontSize(19),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Paste the Group ID (or full invite message) shared by a friend to join automatically.',
+              style: TextStyle(
+                color: AppColors.textSecondaryOf(context),
+                fontSize: context.responsiveFontSize(13),
+              ),
+            ),
+            SizedBox(height: context.responsiveSize(12)),
+            TextField(
+              controller: _idCtrl,
+              autofocus: true,
+              style: TextStyle(color: AppColors.textPrimaryOf(context)),
+              decoration: InputDecoration(
+                hintText: 'Enter Group ID...',
+                prefixIcon: const Icon(Icons.tag_rounded),
+                suffixIcon: IconButton(
+                  tooltip: 'Paste',
+                  onPressed: _pasteFromClipboard,
+                  icon: Icon(Icons.content_paste_rounded, color: accent),
+                ),
+                errorText: _error,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _joining ? null : () => Navigator.pop(context),
+          child: Text(
+            'Cancel',
+            style: TextStyle(color: AppColors.textSecondaryOf(context)),
+          ),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: accent,
+            foregroundColor:
+                AppColors.isDark(context) ? AppColors.onMint : const Color(0xFFFFFFFF),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+            ),
+          ),
+          onPressed: _joining ? null : _submit,
+          child: _joining
+              ? SizedBox(
+                  width: context.responsiveSize(16),
+                  height: context.responsiveSize(16),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.isDark(context)
+                        ? AppColors.onMint
+                        : const Color(0xFFFFFFFF),
+                  ),
+                )
+              : const Text(
+                  'Join',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+        ),
+      ],
     );
   }
 }

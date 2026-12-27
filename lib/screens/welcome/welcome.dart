@@ -2,6 +2,7 @@ import 'package:chat_app/helper/sher_helper.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:introduction_screen/introduction_screen.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class Welcome extends StatefulWidget {
   const Welcome({super.key});
@@ -11,24 +12,28 @@ class Welcome extends StatefulWidget {
 }
 
 class _WelcomeState extends State<Welcome> {
-  Widget _buildHeroImage(String assetPath) {
+  Widget _buildHeroImage(BuildContext context, String assetPath) {
     return Container(
-      margin: const EdgeInsets.only(top: 32, left: 16, right: 16),
-      padding: const EdgeInsets.all(18),
+      margin: EdgeInsets.only(
+        top: context.responsiveSize(32),
+        left: context.responsiveSize(16),
+        right: context.responsiveSize(16),
+      ),
+      padding: EdgeInsets.all(context.responsiveSize(18)),
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(context.responsiveSize(32)),
         border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
             color: AppColors.iris.withValues(alpha: 0.16),
-            blurRadius: 34,
-            offset: const Offset(0, 14),
+            blurRadius: context.responsiveSize(34),
+            offset: Offset(0, context.responsiveSize(14)),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(context.responsiveSize(22)),
         child: Image.asset(
           assetPath,
           fit: BoxFit.contain,
@@ -39,44 +44,44 @@ class _WelcomeState extends State<Welcome> {
 
   @override
   Widget build(BuildContext context) {
-    const pageDecoration = PageDecoration(
-      pageColor: Colors.transparent,
+    final pageDecoration = PageDecoration(
+      pageColor: const Color(0x00000000),
       titleTextStyle: TextStyle(
         color: AppColors.textPrimary,
-        fontSize: 28,
+        fontSize: context.responsiveFontSize(28),
         fontWeight: FontWeight.w800,
         letterSpacing: -0.6,
       ),
       bodyTextStyle: TextStyle(
         color: AppColors.textSecondary,
-        fontSize: 15,
+        fontSize: context.responsiveFontSize(15),
         height: 1.5,
       ),
       imageFlex: 3,
       bodyFlex: 2,
-      contentMargin: EdgeInsets.symmetric(horizontal: 24),
-      titlePadding: EdgeInsets.only(top: 24, bottom: 12),
+      contentMargin: EdgeInsets.symmetric(horizontal: context.responsiveSize(24)),
+      titlePadding: EdgeInsets.only(top: context.responsiveSize(24), bottom: context.responsiveSize(12)),
     );
 
     return Scaffold(
       body: AuroraBackground(
         child: SafeArea(
           child: IntroductionScreen(
-            globalBackgroundColor: Colors.transparent,
+            globalBackgroundColor: const Color(0x00000000),
             pages: [
               PageViewModel(
                 decoration: pageDecoration,
                 title: "Welcome to Chat App",
                 body:
                     "Real-time conversations wrapped in a sleek, distraction-free experience.",
-                image: _buildHeroImage("assets/image/welcome2.png"),
+                image: _buildHeroImage(context, "assets/image/welcome2.png"),
               ),
               PageViewModel(
                 decoration: pageDecoration,
                 title: "Chat with your friends",
                 body:
                     "Share instant messages and photos seamlessly with everyone you care about.",
-                image: _buildHeroImage("assets/image/welcome.png"),
+                image: _buildHeroImage(context, "assets/image/welcome.png"),
               ),
             ],
             showSkipButton: true,
@@ -88,23 +93,23 @@ class _WelcomeState extends State<Welcome> {
               ),
             ),
             next: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(20), vertical: context.responsiveSize(10)),
               decoration: BoxDecoration(
                 color: AppColors.surfaceAlt,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(context.responsiveSize(14)),
                 border: Border.all(color: AppColors.border),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.arrow_forward_rounded,
                 color: AppColors.mint,
-                size: 20,
+                size: context.responsiveSize(20),
               ),
             ),
             done: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(22), vertical: context.responsiveSize(11)),
               decoration: BoxDecoration(
                 gradient: AppColors.primaryGradient,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(context.responsiveSize(14)),
                 boxShadow: [
                   BoxShadow(
                     color: AppColors.mint.withValues(alpha: 0.28),
@@ -127,7 +132,7 @@ class _WelcomeState extends State<Welcome> {
               color: AppColors.border,
               activeColor: AppColors.mint,
               activeShape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(context.responsiveSize(8)),
               ),
             ),
             onDone: () {

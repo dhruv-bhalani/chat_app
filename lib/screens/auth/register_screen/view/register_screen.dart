@@ -5,6 +5,7 @@ import 'package:chat_app/routes/routes.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -15,6 +16,7 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _cPasswordController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
@@ -32,6 +34,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void dispose() {
     _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     _cPasswordController.dispose();
     _usernameController.dispose();
@@ -44,21 +47,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
       body: AuroraBackground(
         child: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+            padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(20), vertical: context.responsiveSize(18)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
                   child: Container(
-                    width: 100,
-                    height: 100,
-                    padding: const EdgeInsets.all(12),
+                    width: context.responsiveSize(100),
+                    height: context.responsiveSize(100),
+                    padding: EdgeInsets.all(context.responsiveSize(12)),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: AppColors.surface,
                       border: Border.all(
                         color: AppColors.iris.withValues(alpha: 0.55),
-                        width: 1.5,
+                        width: context.responsiveSize(1.5),
                       ),
                       boxShadow: [
                         BoxShadow(
@@ -75,42 +78,42 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                const Text(
+                SizedBox(height: context.responsiveSize(16)),
+                Text(
                   'Create Account',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: AppColors.textPrimary,
-                    fontSize: 28,
+                    fontSize: context.responsiveFontSize(28),
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.6,
                   ),
                 ),
-                const SizedBox(height: 6),
-                const Text(
+                SizedBox(height: context.responsiveSize(6)),
+                Text(
                   'Join the conversation in seconds',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: AppColors.textSecondary,
-                    fontSize: 14,
+                    fontSize: context.responsiveFontSize(14),
                   ),
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: context.responsiveSize(20)),
                 GlassCard(
                   child: Form(
                     key: _registerKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Username',
                           style: TextStyle(
                             color: AppColors.textSecondary,
-                            fontSize: 13,
+                            fontSize: context.responsiveFontSize(13),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: context.responsiveSize(8)),
                         TextFormField(
                           controller: _usernameController,
                           style: const TextStyle(color: AppColors.textPrimary),
@@ -122,16 +125,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             hintText: 'Your display name',
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        const Text(
+                        SizedBox(height: context.responsiveSize(14)),
+                        Text(
                           'Email',
                           style: TextStyle(
                             color: AppColors.textSecondary,
-                            fontSize: 13,
+                            fontSize: context.responsiveFontSize(13),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: context.responsiveSize(8)),
                         TextFormField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
@@ -146,16 +149,46 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             hintText: 'you@example.com',
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'Password',
+                        SizedBox(height: context.responsiveSize(14)),
+                        Text(
+                          'Phone Number',
                           style: TextStyle(
                             color: AppColors.textSecondary,
-                            fontSize: 13,
+                            fontSize: context.responsiveFontSize(13),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: context.responsiveSize(8)),
+                        TextFormField(
+                          controller: _phoneController,
+                          keyboardType: TextInputType.phone,
+                          style: const TextStyle(color: AppColors.textPrimary),
+                          validator: (value) {
+                            final digits =
+                                (value ?? '').replaceAll(RegExp(r'\D'), '');
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Enter Phone Number';
+                            }
+                            if (digits.length < 10) {
+                              return 'Enter a valid phone number';
+                            }
+                            return null;
+                          },
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.phone_outlined),
+                            hintText: '+91 9876543210',
+                          ),
+                        ),
+                        SizedBox(height: context.responsiveSize(14)),
+                        Text(
+                          'Password',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: context.responsiveFontSize(13),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(height: context.responsiveSize(8)),
                         Obx(() {
                           return TextFormField(
                             obscureText:
@@ -183,16 +216,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                           );
                         }),
-                        const SizedBox(height: 14),
-                        const Text(
+                        SizedBox(height: context.responsiveSize(14)),
+                        Text(
                           'Confirm Password',
                           style: TextStyle(
                             color: AppColors.textSecondary,
-                            fontSize: 13,
+                            fontSize: context.responsiveFontSize(13),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        SizedBox(height: context.responsiveSize(8)),
                         Obx(() {
                           return TextFormField(
                             obscureText: !_registerController
@@ -221,7 +254,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                           );
                         }),
-                        const SizedBox(height: 20),
+                        SizedBox(height: context.responsiveSize(20)),
                         AuroraButton(
                           label: 'Sign Up',
                           icon: Icons.rocket_launch_rounded,
@@ -229,12 +262,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             if (_registerKey.currentState!.validate()) {
                               final username = _usernameController.text.trim();
                               final email = _emailController.text.trim();
+                              final phone = _phoneController.text.trim();
                               final password = _passwordController.text.trim();
                               final cPassword =
                                   _cPasswordController.text.trim();
                               if (password == cPassword) {
                                 await _registerController.registerNewUser(
                                   email: email,
+                                  phone: phone,
                                   password: password,
                                   username: username,
                                   image: "",
@@ -249,25 +284,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                const Row(
+                SizedBox(height: context.responsiveSize(20)),
+                Row(
                   children: [
-                    Expanded(child: Divider(color: AppColors.border)),
+                    const Expanded(child: Divider(color: AppColors.border)),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(12)),
                       child: Text(
                         "Or sign up with",
                         style: TextStyle(
                           color: AppColors.textMuted,
-                          fontSize: 12,
+                          fontSize: context.responsiveFontSize(12),
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    Expanded(child: Divider(color: AppColors.border)),
+                    const Expanded(child: Divider(color: AppColors.border)),
                   ],
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: context.responsiveSize(14)),
                 Row(
                   children: [
                     SocialAuthButton(
@@ -275,19 +310,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       label: "Google",
                       onTap: _loginController.googleLogin,
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: context.responsiveSize(10)),
                     SocialAuthButton(
                       assetPath: "assets/image/facebook.png",
                       label: "Facebook",
                       onTap: _loginController.facebookLogin,
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: context.responsiveSize(10)),
                     SocialAuthButton(
                       assetPath: "assets/image/github.png",
                       label: "GitHub",
                       onTap: _loginController.githubLogin,
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: context.responsiveSize(10)),
                     SocialAuthButton(
                       assetPath: "assets/image/guest.png",
                       label: "Guest",
@@ -295,7 +330,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: context.responsiveSize(20)),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [

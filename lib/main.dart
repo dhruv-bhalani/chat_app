@@ -1,7 +1,8 @@
 import 'dart:developer';
 
+import 'package:chat_app/helper/sher_helper.dart';
 import 'package:chat_app/routes/routes.dart';
-import 'package:chat_app/services/notification.dart';
+import 'package:chat_app/services/notification_service.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -16,30 +17,34 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  await permissions();
+  // Register top-level background handler BEFORE runApp so killed-state
+  // messages and incoming calls always trigger notifications.
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+  await Notifications.notifications.initialize();
+
+  final isDarkMode = await ShrHelper().getIsDarkMode();
 
   String? token = await FirebaseMessaging.instance.getToken();
+  log("FCM Token: $token");
 
-  log("qqqqqqqqqqqqqqqqqqqqqqqqqqqqqq");
-  log("$token");
-  log("qqqqqqqqqqqqqqqqqqqqqqqqqqqqqq");
-
-  runApp(const MyApp());
+  runApp(MyApp(isDarkMode: isDarkMode));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool isDarkMode;
+
+  const MyApp({super.key, required this.isDarkMode});
 
   @override
   Widget build(BuildContext context) {
     return GetMaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Chat App',
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.dark,
+      themeMode: isDarkMode ? ThemeMode.dark : ThemeMode.light,
       getPages: Routes.page,
     );
   }
 }
-// cupertino_icons: ^1.0.8

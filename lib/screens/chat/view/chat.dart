@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chat_app/helper/sher_helper.dart';
 import 'package:chat_app/models/chat_model.dart';
 import 'package:chat_app/models/user_model.dart';
 import 'package:chat_app/screens/call/call_screen.dart';
 import 'package:chat_app/screens/chat/widgets/chat_action_sheet.dart';
+import 'package:chat_app/screens/profile/view/user_profile_screen.dart';
 import 'package:chat_app/services/call_service.dart';
 import 'package:chat_app/services/euth_service.dart';
 import 'package:chat_app/services/firestore_service.dart';
@@ -16,6 +18,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class Chat extends StatefulWidget {
   const Chat({super.key});
@@ -34,6 +37,7 @@ class _ChatState extends State<Chat> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _chatSubscription;
   ChatViewState _chatViewState = ChatViewState.loading;
   bool _isSendingImage = false;
+  bool _readReceiptsEnabled = true;
 
   final Map<String, String> _cachedImagePaths = {};
   final Map<String, DateTime> _seenTimes = {};
@@ -59,6 +63,7 @@ class _ChatState extends State<Chat> {
         ? firebaseUser!.email!
         : (firebaseUser?.uid ?? '');
     _receiverId = _receiver.email.isNotEmpty ? _receiver.email : _receiver.uid;
+    Notifications.notifications.activeChatPeerId = _receiverId;
 
     _scrollController = ScrollController();
     _chatController = ChatController(
@@ -87,6 +92,16 @@ class _ChatState extends State<Chat> {
       },
     );
 
+    _initChatWithPreferences();
+  }
+
+  Future<void> _initChatWithPreferences() async {
+    try {
+      _readReceiptsEnabled = await ShrHelper().getReadReceiptsEnabled();
+    } catch (_) {
+      _readReceiptsEnabled = true;
+    }
+    if (!mounted) return;
     _listenToChats();
   }
 
@@ -108,26 +123,26 @@ class _ChatState extends State<Chat> {
 
   Widget _buildReceiptIcon(MessageStatus status) {
     return Padding(
-      padding: const EdgeInsets.only(left: 2, right: 4, bottom: 2),
+      padding: EdgeInsets.only(left: context.responsiveSize(2), right: context.responsiveSize(4), bottom: context.responsiveSize(2)),
       child: switch (status) {
-        MessageStatus.read => const Icon(
+        MessageStatus.read => Icon(
             Icons.done_all_rounded,
-            size: 16,
+            size: context.responsiveSize(16),
             color: AppColors.mint,
           ),
-        MessageStatus.delivered => const Icon(
+        MessageStatus.delivered => Icon(
             Icons.done_rounded,
-            size: 15,
+            size: context.responsiveSize(15),
             color: AppColors.textMuted,
           ),
-        MessageStatus.undelivered => const Icon(
+        MessageStatus.undelivered => Icon(
             Icons.done_rounded,
-            size: 15,
+            size: context.responsiveSize(15),
             color: AppColors.textMuted,
           ),
-        MessageStatus.pending => const Icon(
+        MessageStatus.pending => Icon(
             Icons.access_time_rounded,
-            size: 13,
+            size: context.responsiveSize(13),
             color: AppColors.textMuted,
           ),
       },
@@ -192,14 +207,17 @@ class _ChatState extends State<Chat> {
             _markingSeenIds.add(doc.id);
           }
 
-          final isImage = chat.type == 'image' ||
-              chat.msg.startsWith('data:image') ||
-              (chat.msg.startsWith('http://') && chat.type == 'image') ||
-              (chat.msg.startsWith('https://') && chat.type == 'image');
+          final isCall = chat.type == 'call';
+          final isImage = !isCall &&
+              (chat.type == 'image' ||
+                  chat.msg.startsWith('data:image') ||
+                  (chat.msg.startsWith('http://') && chat.type == 'image') ||
+                  (chat.msg.startsWith('https://') && chat.type == 'image'));
 
           if (chat.isPinned) {
             latestPinnedId = doc.id;
-            latestPinnedPreview = isImage ? 'Photo' : chat.msg;
+            latestPinnedPreview =
+                isCall ? 'Call' : (isImage ? 'Photo' : chat.msg);
           }
 
           String messageContent = chat.msg;
@@ -218,7 +236,9 @@ class _ChatState extends State<Chat> {
               ? Reaction.fromJson(chat.reaction!)
               : Reaction(reactions: [], reactedUserIds: []);
 
-          final msgType = isImage ? MessageType.image : MessageType.text;
+          final msgType = isCall
+              ? MessageType.custom
+              : (isImage ? MessageType.image : MessageType.text);
           final existing = _messageCache[doc.id];
           final reactionChanged = existing == null ||
               existing.reaction.reactions.join('|') !=
@@ -251,7 +271,7 @@ class _ChatState extends State<Chat> {
           }
         }
 
-        if (toMarkSeen.isNotEmpty) {
+        if (_readReceiptsEnabled && toMarkSeen.isNotEmpty) {
           FireStoreService.service
               .markMessagesAsSeen(
             currentUserId: _currentUserId,
@@ -322,7 +342,7 @@ class _ChatState extends State<Chat> {
 
     final action = await showModalBottomSheet<ChatMessageAction>(
       context: context,
-      backgroundColor: Colors.transparent,
+      backgroundColor: const Color(0x00000000),
       builder: (_) => ChatActionsBottomSheet(
         previewText: preview,
         isMine: sentByCurrentUser,
@@ -431,7 +451,7 @@ class _ChatState extends State<Chat> {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(context.responsiveSize(22)),
           side: const BorderSide(color: AppColors.border),
         ),
         title: const Text(
@@ -456,9 +476,9 @@ class _ChatState extends State<Chat> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.coral,
-              foregroundColor: Colors.white,
+              foregroundColor: const Color(0xFFFFFFFF),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(context.responsiveSize(12)),
               ),
             ),
             onPressed: () => Navigator.pop(ctx, true),
@@ -509,7 +529,7 @@ class _ChatState extends State<Chat> {
     final targetUser = await showModalBottomSheet<UserModel>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      backgroundColor: const Color(0x00000000),
       builder: (_) => ForwardMessageSheet(
         previewText: isImage ? 'Photo' : payloadMsg,
       ),
@@ -535,16 +555,21 @@ class _ChatState extends State<Chat> {
         ),
       );
 
-      if (targetUser.token.isNotEmpty) {
-        try {
-          await Notifications.notifications.sendNotification(
-            title:
-                AuthService.authServices.currentUser?.displayName ?? 'Message',
-            body: isImage ? 'Forwarded an image' : payloadMsg,
-            token: targetUser.token,
-          );
-        } catch (_) {}
-      }
+      try {
+        final senderName = await FireStoreService.service.resolveUserName(
+          _currentUserId,
+          fallbackName: AuthService.authServices.currentUser?.displayName,
+        );
+        await Notifications.notifications.sendToUser(
+          userId: targetId,
+          title: senderName,
+          body: isImage ? '📷 Forwarded an image' : payloadMsg,
+          data: {
+            'type': 'chat',
+            'senderId': _currentUserId,
+          },
+        );
+      } catch (_) {}
 
       Get.snackbar(
         "Forwarded",
@@ -747,16 +772,21 @@ class _ChatState extends State<Chat> {
         _clearReply();
       }
 
-      if (_receiver.token.isNotEmpty) {
-        try {
-          await Notifications.notifications.sendNotification(
-            title:
-                AuthService.authServices.currentUser?.displayName ?? 'Message',
-            body: notificationBody,
-            token: _receiver.token,
-          );
-        } catch (_) {}
-      }
+      try {
+        final senderName = await FireStoreService.service.resolveUserName(
+          _currentUserId,
+          fallbackName: AuthService.authServices.currentUser?.displayName,
+        );
+        await Notifications.notifications.sendToUser(
+          userId: _receiverId,
+          title: senderName,
+          body: notificationBody,
+          data: {
+            'type': 'chat',
+            'senderId': _currentUserId,
+          },
+        );
+      } catch (_) {}
     } catch (e) {
       Get.snackbar("Error", "Failed to send message: $e");
     } finally {
@@ -779,8 +809,167 @@ class _ChatState extends State<Chat> {
     }
   }
 
+  String _formatCallDuration(int totalSeconds) {
+    final h = totalSeconds ~/ 3600;
+    final m = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    if (h > 0) return '$h:$m:$s';
+    return '$m:$s';
+  }
+
+  Widget _buildCallBubble(Message message) {
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(message.message);
+      if (decoded is Map) {
+        data = Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+
+    final isVideo = data['isVideo'] == true;
+    final status = data['status']?.toString() ?? 'ended';
+    final callerId = data['callerId']?.toString() ?? message.sentBy;
+    final durationSec = data['durationSec'] is int
+        ? data['durationSec'] as int
+        : int.tryParse(data['durationSec']?.toString() ?? '') ?? 0;
+
+    final isOutgoing = callerId == _currentUserId;
+    final callKind = isVideo ? 'video call' : 'voice call';
+    final isDark = AppColors.isDark(context);
+
+    final String title;
+    final String subtitle;
+    final IconData icon;
+    final Color accent;
+
+    if (status == 'ringing') {
+      title = isOutgoing ? 'Calling...' : 'Incoming $callKind';
+      subtitle = isVideo ? 'Video call' : 'Voice call';
+      icon = isVideo ? Icons.videocam_rounded : Icons.call_rounded;
+      accent = AppColors.accentOf(context);
+    } else if (status == 'accepted') {
+      title = isVideo ? 'Video call' : 'Voice call';
+      subtitle = 'Ongoing...';
+      icon = isVideo ? Icons.videocam_rounded : Icons.call_rounded;
+      accent = AppColors.accentOf(context);
+    } else if (status == 'declined') {
+      title = isOutgoing ? 'Call declined' : 'You declined call';
+      subtitle = 'Tap to call back';
+      icon = Icons.call_end_rounded;
+      accent = AppColors.coral;
+    } else if (status == 'missed') {
+      title = isOutgoing ? 'No answer' : 'Missed $callKind';
+      subtitle = isOutgoing ? 'Unanswered $callKind' : 'Tap to call back';
+      icon = isOutgoing
+          ? Icons.call_missed_outgoing_rounded
+          : Icons.call_missed_rounded;
+      accent = AppColors.coral;
+    } else {
+      title = isVideo ? 'Video call' : 'Voice call';
+      final dir = isOutgoing ? 'Outgoing' : 'Incoming';
+      subtitle = durationSec > 0
+          ? '$dir • ${_formatCallDuration(durationSec)}'
+          : dir;
+      icon = isOutgoing ? Icons.call_made_rounded : Icons.call_received_rounded;
+      accent = isOutgoing ? AppColors.cyan : AppColors.accentOf(context);
+    }
+
+    final maxW = (MediaQuery.sizeOf(context).width * 0.74).clamp(210.0, 290.0);
+
+    return GestureDetector(
+      onTap: () => _startCall(isVideo: isVideo),
+      child: Container(
+        constraints: BoxConstraints(maxWidth: maxW),
+        margin: EdgeInsets.symmetric(
+          horizontal: context.responsiveSize(6),
+          vertical: context.responsiveSize(3),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.responsiveSize(12),
+          vertical: context.responsiveSize(10),
+        ),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceAltOf(context)
+              .withValues(alpha: isDark ? 0.96 : 1),
+          borderRadius: BorderRadius.circular(context.responsiveSize(18)),
+          border: Border.all(
+            color: accent.withValues(alpha: 0.45),
+            width: context.responsiveSize(1.2),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: context.responsiveSize(40),
+              height: context.responsiveSize(40),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: accent,
+                size: context.responsiveSize(20),
+              ),
+            ),
+            SizedBox(width: context.responsiveSize(10)),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: status == 'missed' || status == 'declined'
+                          ? AppColors.coral
+                          : AppColors.textPrimaryOf(context),
+                      fontSize: context.responsiveFontSize(13.5),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: context.responsiveSize(2)),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.textSecondaryOf(context),
+                      fontSize: context.responsiveFontSize(11.5),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: context.responsiveSize(8)),
+            Container(
+              width: context.responsiveSize(32),
+              height: context.responsiveSize(32),
+              decoration: BoxDecoration(
+                color: AppColors.accentOf(context).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(context.responsiveSize(10)),
+              ),
+              child: Icon(
+                isVideo ? Icons.videocam_rounded : Icons.call_rounded,
+                color: AppColors.accentOf(context),
+                size: context.responsiveSize(17),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    if (Notifications.notifications.activeChatPeerId == _receiverId) {
+      Notifications.notifications.activeChatPeerId = null;
+    }
     _seenAgoTimer?.cancel();
     _seenTickNotifier.dispose();
     _chatSubscription?.cancel();
@@ -805,89 +994,116 @@ class _ChatState extends State<Chat> {
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(10), vertical: context.responsiveSize(8)),
               child: Row(
                 children: [
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surfaceAlt,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(context.responsiveSize(14)),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: IconButton(
                       onPressed: () => Get.back(),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.arrow_back_ios_new_rounded,
-                        size: 18,
+                        size: context.responsiveSize(18),
                         color: AppColors.textPrimary,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  AuroraAvatar(
-                    imageUrl: _receiver.image,
-                    radius: 21,
-                    fallbackText: _receiver.name.isNotEmpty
-                        ? _receiver.name
-                        : _receiver.email,
-                  ),
-                  const SizedBox(width: 12),
+                  SizedBox(width: context.responsiveSize(10)),
                   Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _receiver.name.isNotEmpty ? _receiver.name : 'User',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(context.responsiveSize(14)),
+                      onTap: () => Get.to(
+                        () => UserProfileScreen(
+                          user: _receiver,
+                          openedFromChat: true,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _receiver.email,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.mint,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.responsiveSize(4),
+                          vertical: context.responsiveSize(4),
                         ),
-                      ],
+                        child: Row(
+                          children: [
+                            Hero(
+                              tag: 'avatar_$_receiverId',
+                              child: AuroraAvatar(
+                                imageUrl: _receiver.image,
+                                radius: context.responsiveSize(21),
+                                fallbackText: _receiver.name.isNotEmpty
+                                    ? _receiver.name
+                                    : _receiver.email,
+                              ),
+                            ),
+                            SizedBox(width: context.responsiveSize(11)),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _receiver.name.isNotEmpty
+                                        ? _receiver.name
+                                        : 'User',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppColors.textPrimary,
+                                      fontSize: context.responsiveFontSize(16),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  SizedBox(height: context.responsiveSize(2)),
+                                  Text(
+                                    'Tap for contact info',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppColors.mint,
+                                      fontSize: context.responsiveFontSize(11),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
+                  SizedBox(width: context.responsiveSize(6)),
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surfaceAlt,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(context.responsiveSize(12)),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: IconButton(
                       onPressed: () => _startCall(isVideo: false),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.call_rounded,
-                        size: 20,
+                        size: context.responsiveSize(20),
                         color: AppColors.textPrimary,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  SizedBox(width: context.responsiveSize(6)),
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surfaceAlt,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(context.responsiveSize(12)),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: IconButton(
                       onPressed: () => _startCall(isVideo: true),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.videocam_rounded,
-                        size: 22,
+                        size: context.responsiveSize(22),
                         color: AppColors.mint,
                       ),
                     ),
@@ -908,22 +1124,22 @@ class _ChatState extends State<Chat> {
             ),
           if (_pendingReply != null && _pendingReplyPreview != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: const BoxDecoration(
+              padding: EdgeInsets.symmetric(horizontal: context.responsiveSize(14), vertical: context.responsiveSize(8)),
+              decoration: BoxDecoration(
                 color: AppColors.surfaceAlt,
                 border: Border(
-                  bottom: BorderSide(color: AppColors.border),
-                  left: BorderSide(color: AppColors.iris, width: 3),
+                  bottom: const BorderSide(color: AppColors.border),
+                  left: BorderSide(color: AppColors.iris, width: context.responsiveSize(3)),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.reply_rounded,
-                    size: 17,
+                    size: context.responsiveSize(17),
                     color: AppColors.iris,
                   ),
-                  const SizedBox(width: 10),
+                  SizedBox(width: context.responsiveSize(10)),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -933,9 +1149,9 @@ class _ChatState extends State<Chat> {
                           _pendingReply!.replyTo == _currentUserId
                               ? 'Replying to yourself'
                               : 'Replying to ${_receiver.name.isNotEmpty ? _receiver.name : 'User'}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.iris,
-                            fontSize: 11,
+                            fontSize: context.responsiveFontSize(11),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -943,9 +1159,9 @@ class _ChatState extends State<Chat> {
                           _pendingReplyPreview!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textPrimary,
-                            fontSize: 13,
+                            fontSize: context.responsiveFontSize(13),
                           ),
                         ),
                       ],
@@ -954,9 +1170,9 @@ class _ChatState extends State<Chat> {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: _clearReply,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close_rounded,
-                      size: 18,
+                      size: context.responsiveSize(18),
                       color: AppColors.textMuted,
                     ),
                   ),
@@ -983,13 +1199,13 @@ class _ChatState extends State<Chat> {
               repliedMessageConfig: RepliedMessageConfiguration(
                 backgroundColor: AppColors.surface.withValues(alpha: 0.72),
                 verticalBarColor: AppColors.mint,
-                textStyle: const TextStyle(
+                textStyle: TextStyle(
                   color: AppColors.textSecondary,
-                  fontSize: 13,
+                  fontSize: context.responsiveFontSize(13),
                 ),
-                replyTitleTextStyle: const TextStyle(
+                replyTitleTextStyle: TextStyle(
                   color: AppColors.mint,
-                  fontSize: 11,
+                  fontSize: context.responsiveFontSize(11),
                   fontWeight: FontWeight.w700,
                 ),
                 repliedMsgAutoScrollConfig: const RepliedMsgAutoScrollConfig(
@@ -1034,18 +1250,18 @@ class _ChatState extends State<Chat> {
                   );
                 },
               ),
-              chatBackgroundConfig: const ChatBackgroundConfiguration(
+              chatBackgroundConfig: ChatBackgroundConfiguration(
                 backgroundColor: AppColors.bg,
-                padding: EdgeInsets.only(bottom: 18),
+                padding: EdgeInsets.only(bottom: context.responsiveSize(18)),
                 messageTimeTextStyle: TextStyle(
                   color: AppColors.textMuted,
-                  fontSize: 11,
+                  fontSize: context.responsiveFontSize(11),
                 ),
                 messageTimeIconColor: AppColors.mint,
                 defaultGroupSeparatorConfig: DefaultGroupSeparatorConfiguration(
                   textStyle: TextStyle(
                     color: AppColors.textSecondary,
-                    fontSize: 12,
+                    fontSize: context.responsiveFontSize(12),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1053,20 +1269,20 @@ class _ChatState extends State<Chat> {
               chatBubbleConfig: ChatBubbleConfiguration(
                 outgoingChatBubbleConfig: ChatBubble(
                   color: AppColors.mint,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(20),
-                    topRight: Radius.circular(20),
-                    bottomLeft: Radius.circular(20),
-                    bottomRight: Radius.circular(6),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(context.responsiveSize(20)),
+                    topRight: Radius.circular(context.responsiveSize(20)),
+                    bottomLeft: Radius.circular(context.responsiveSize(20)),
+                    bottomRight: Radius.circular(context.responsiveSize(6)),
                   ),
-                  textStyle: const TextStyle(
+                  textStyle: TextStyle(
                     color: AppColors.onMint,
-                    fontSize: 15,
+                    fontSize: context.responsiveFontSize(15),
                     fontWeight: FontWeight.w500,
                   ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.responsiveSize(14),
+                    vertical: context.responsiveSize(10),
                   ),
                   receiptsWidgetConfig: ReceiptsWidgetConfig(
                     showReceiptsIn: ShowReceiptsIn.all,
@@ -1077,15 +1293,15 @@ class _ChatState extends State<Chat> {
                         builder: (context, _, __) {
                           final seenAt = _seenTimes[message.id];
                           return Padding(
-                            padding: const EdgeInsets.only(top: 3, right: 6),
+                            padding: EdgeInsets.only(top: context.responsiveSize(3), right: context.responsiveSize(6)),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
                                   _formatSeenAgo(seenAt),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppColors.textMuted,
-                                    fontSize: 11,
+                                    fontSize: context.responsiveFontSize(11),
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -1097,38 +1313,38 @@ class _ChatState extends State<Chat> {
                     },
                   ),
                 ),
-                inComingChatBubbleConfig: const ChatBubble(
+                inComingChatBubbleConfig: ChatBubble(
                   color: AppColors.surfaceAlt,
                   borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(20),
-                    topRight: Radius.circular(20),
-                    bottomRight: Radius.circular(20),
-                    bottomLeft: Radius.circular(6),
+                    topLeft: Radius.circular(context.responsiveSize(20)),
+                    topRight: Radius.circular(context.responsiveSize(20)),
+                    bottomRight: Radius.circular(context.responsiveSize(20)),
+                    bottomLeft: Radius.circular(context.responsiveSize(6)),
                   ),
                   textStyle: TextStyle(
                     color: AppColors.textPrimary,
-                    fontSize: 15,
+                    fontSize: context.responsiveFontSize(15),
                   ),
                   senderNameTextStyle: TextStyle(
                     color: AppColors.iris,
-                    fontSize: 11,
+                    fontSize: context.responsiveFontSize(11),
                     fontWeight: FontWeight.w600,
                   ),
                   padding: EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
+                    horizontal: context.responsiveSize(14),
+                    vertical: context.responsiveSize(10),
                   ),
                 ),
               ),
-              chatViewStateConfig: const ChatViewStateConfiguration(
-                loadingWidgetConfig: ChatViewStateWidgetConfiguration(
+              chatViewStateConfig: ChatViewStateConfiguration(
+                loadingWidgetConfig: const ChatViewStateWidgetConfiguration(
                   loadingIndicatorColor: AppColors.mint,
                 ),
                 noMessageWidgetConfig: ChatViewStateWidgetConfiguration(
                   title: "No messages yet. Say hi!",
                   titleTextStyle: TextStyle(
                     color: AppColors.textSecondary,
-                    fontSize: 16,
+                    fontSize: context.responsiveFontSize(16),
                     fontWeight: FontWeight.w600,
                   ),
                   showDefaultReloadButton: false,
@@ -1137,7 +1353,7 @@ class _ChatState extends State<Chat> {
                   title: "Couldn't load messages",
                   titleTextStyle: TextStyle(
                     color: AppColors.coral,
-                    fontSize: 16,
+                    fontSize: context.responsiveFontSize(16),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1158,15 +1374,15 @@ class _ChatState extends State<Chat> {
                 ),
                 textFieldConfig: TextFieldConfiguration(
                   hintText: 'Write a message...',
-                  hintStyle: const TextStyle(
+                  hintStyle: TextStyle(
                     color: AppColors.textMuted,
-                    fontSize: 14,
+                    fontSize: context.responsiveFontSize(14),
                   ),
-                  textStyle: const TextStyle(
+                  textStyle: TextStyle(
                     color: AppColors.textPrimary,
-                    fontSize: 15,
+                    fontSize: context.responsiveFontSize(15),
                   ),
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(context.responsiveSize(24)),
                 ),
                 imagePickerConfiguration: const ImagePickerConfiguration(
                   maxWidth: 800,
@@ -1175,9 +1391,10 @@ class _ChatState extends State<Chat> {
                 ),
               ),
               messageConfig: MessageConfiguration(
+                customMessageBuilder: _buildCallBubble,
                 imageMessageConfig: ImageMessageConfiguration(
                   hideShareIcon: true,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(context.responsiveSize(18)),
                   onTap: (message) {
                     final src = message.message;
                     Widget? viewer;
@@ -1202,13 +1419,13 @@ class _ChatState extends State<Chat> {
                     Get.dialog(
                       Dialog(
                         backgroundColor: AppColors.surface,
-                        insetPadding: const EdgeInsets.all(16),
+                        insetPadding: EdgeInsets.all(context.responsiveSize(16)),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(22),
+                          borderRadius: BorderRadius.circular(context.responsiveSize(22)),
                           side: const BorderSide(color: AppColors.border),
                         ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(22),
+                          borderRadius: BorderRadius.circular(context.responsiveSize(22)),
                           child: InteractiveViewer(child: viewer),
                         ),
                       ),

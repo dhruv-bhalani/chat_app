@@ -1,10 +1,10 @@
-import 'dart:async';
-
 import 'package:chat_app/routes/routes.dart';
 import 'package:chat_app/services/euth_service.dart';
+import 'package:chat_app/services/notification.dart';
 import 'package:chat_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:chat_app/helper/context_extensions.dart';
 
 class Splashscreen extends StatefulWidget {
   const Splashscreen({super.key});
@@ -16,7 +16,7 @@ class Splashscreen extends StatefulWidget {
 class _SplashscreenState extends State<Splashscreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulseController;
-  Timer? _navTimer;
+  bool _navigated = false;
 
   @override
   void initState() {
@@ -26,22 +26,25 @@ class _SplashscreenState extends State<Splashscreen>
       duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
 
-    _navTimer = Timer(
-      const Duration(seconds: 3),
-      () {
-        if (!mounted) return;
-        if (AuthService.authServices.currentUser == null) {
-          Get.offNamed(Routes.welcome);
-        } else {
-          Get.offNamed(Routes.home);
-        }
-      },
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _startupFlow();
+    });
+  }
+
+  Future<void> _startupFlow() async {
+    final minDelay = Future<void>.delayed(const Duration(seconds: 3));
+    await Future.wait([minDelay, permissions()]);
+    if (!mounted || _navigated) return;
+    _navigated = true;
+    if (AuthService.authServices.currentUser == null) {
+      Get.offNamed(Routes.welcome);
+    } else {
+      Get.offNamed(Routes.home);
+    }
   }
 
   @override
   void dispose() {
-    _navTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -61,7 +64,7 @@ class _SplashscreenState extends State<Splashscreen>
                   return Transform.scale(
                     scale: scale,
                     child: Container(
-                      padding: const EdgeInsets.all(6),
+                      padding: EdgeInsets.all(context.responsiveSize(6)),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: AppColors.auroraGradient,
@@ -80,9 +83,9 @@ class _SplashscreenState extends State<Splashscreen>
                   );
                 },
                 child: Container(
-                  width: 148,
-                  height: 148,
-                  padding: const EdgeInsets.all(22),
+                  width: context.responsiveSize(148),
+                  height: context.responsiveSize(148),
+                  padding: EdgeInsets.all(context.responsiveSize(22)),
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
                     color: AppColors.surface,
@@ -95,34 +98,34 @@ class _SplashscreenState extends State<Splashscreen>
                   ),
                 ),
               ),
-              const SizedBox(height: 30),
+              SizedBox(height: context.responsiveSize(30)),
               ShaderMask(
                 shaderCallback: (bounds) =>
                     AppColors.primaryGradient.createShader(bounds),
-                child: const Text(
+                child: Text(
                   'Chat App',
                   style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 34,
+                    color: const Color(0xFFFFFFFF),
+                    fontSize: context.responsiveFontSize(34),
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.8,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              const Text(
+              SizedBox(height: context.responsiveSize(8)),
+              Text(
                 'Fast. Private. Expressive.',
                 style: TextStyle(
                   color: AppColors.textSecondary,
-                  fontSize: 14,
+                  fontSize: context.responsiveFontSize(14),
                   letterSpacing: 0.8,
                 ),
               ),
-              const SizedBox(height: 36),
-              const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
+              SizedBox(height: context.responsiveSize(36)),
+              SizedBox(
+                width: context.responsiveSize(28),
+                height: context.responsiveSize(28),
+                child: const CircularProgressIndicator(
                   strokeWidth: 2.6,
                   color: AppColors.mint,
                 ),

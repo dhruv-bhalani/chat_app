@@ -16,7 +16,7 @@ class AuthService {
   }) async {
     String msg;
     try {
-      auths.createUserWithEmailAndPassword(
+      await auths.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
