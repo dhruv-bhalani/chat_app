@@ -1,0 +1,96 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function myId() {
+      return request.auth.token.email != null && request.auth.token.email != ''
+        ? request.auth.token.email
+        : request.auth.uid;
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && (userId == myId() || userId == request.auth.uid);
+    }
+
+    // Users collection: any signed-in user can read profiles for chat/search,
+    // only the owner may write their own document, and plaintext password is forbidden.
+    match /Users/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSelf(userId)
+        && !('password' in request.resource.data);
+      allow delete: if isSelf(userId);
+
+      // Private per-user starred messages mirror.
+      match /Starred/{starId} {
+        allow read, write: if isSelf(userId);
+      }
+    }
+
+    // 1-to-1 Chatroom metadata (typing, disappearing timer) & messages.
+    match /Chatroom/{roomId} {
+      allow read, create, update: if isSignedIn()
+        && (roomId.matches('.*' + myId() + '.*')
+            || roomId.matches('.*' + request.auth.uid + '.*'));
+
+      match /Chats/{messageId} {
+        allow read, create, update, delete: if isSignedIn()
+          && (roomId.matches('.*' + myId() + '.*')
+              || roomId.matches('.*' + request.auth.uid + '.*'));
+      }
+    }
+
+    // Groups: members can read/send messages; admins can delete group or remove members.
+    match /Groups/{groupId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && myId() in request.resource.data.members;
+      allow update: if isSignedIn()
+        && (myId() in resource.data.members
+            || myId() in request.resource.data.members);
+      allow delete: if isSignedIn()
+        && myId() in resource.data.admins;
+
+      match /Messages/{messageId} {
+        allow read, create, update, delete: if isSignedIn()
+          && myId() in get(/databases/$(database)/documents/Groups/$(groupId)).data.members;
+      }
+    }
+
+    // 1-to-1 WebRTC calls: only caller or receiver may access call signaling.
+    match /Calls/{callId} {
+      allow create: if isSignedIn()
+        && request.resource.data.callerId == myId();
+      allow read, update, delete: if isSignedIn()
+        && (resource.data.callerId == myId()
+            || resource.data.receiverId == myId());
+
+      match /{subcollection}/{candidateId} {
+        allow read, write: if isSignedIn()
+          && (get(/databases/$(database)/documents/Calls/$(callId)).data.callerId == myId()
+              || get(/databases/$(database)/documents/Calls/$(callId)).data.receiverId == myId());
+      }
+    }
+
+    // Group WebRTC calls: only invited members may access signaling.
+    match /GroupCalls/{callId} {
+      allow create: if isSignedIn()
+        && request.resource.data.hostId == myId();
+      allow read, update, delete: if isSignedIn()
+        && myId() in resource.data.invitedMembers;
+
+      match /Rooms/{roomId}/{document=**} {
+        allow read, write: if isSignedIn()
+          && myId() in get(/databases/$(database)/documents/GroupCalls/$(callId)).data.invitedMembers;
+      }
+    }
+
+    // Default deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
