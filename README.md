@@ -28,10 +28,19 @@
 
 ## 📸 Screenshots Showcase
 
-### 🏠 Home Feed, Hidden Peek &amp; Navigation
-| Messages Home Feed | Hidden Peek Mode (`Seen hidden`) | Navigation Drawer |
+### ✨ Onboarding &amp; Authentication (Split-Curved Shell + Slide-to-Auth)
+| Welcome — Speed | Welcome — Groups &amp; Calls | Welcome — Wallpapers &amp; Privacy |
 | :---: | :---: | :---: |
-| <img src="screenshots/home_screen.png" width="230" alt="Home Screen" /> | <img src="screenshots/home_peek.png" width="230" alt="Hidden Peek Mode" /> | <img src="screenshots/drawer_screen.png" width="230" alt="Navigation Drawer" /> |
+| <img src="screenshots/welcome_screen_1.png" width="230" alt="Welcome Slide 1" /> | <img src="screenshots/welcome_screen_2.png" width="230" alt="Welcome Slide 2" /> | <img src="screenshots/welcome_screen_3.png" width="230" alt="Welcome Slide 3" /> |
+
+| Sign In (`Slide to Sign In`) | Sign Up (`Slide to Register`) | Home Feed |
+| :---: | :---: | :---: |
+| <img src="screenshots/login_screen.png" width="230" alt="Login Screen" /> | <img src="screenshots/register_screen.png" width="230" alt="Register Screen" /> | <img src="screenshots/home_screen.png" width="230" alt="Home Screen" /> |
+
+### 🏠 Hidden Peek, Navigation &amp; Starred
+| Hidden Peek Mode (`Seen hidden`) | Navigation Drawer | Starred Messages |
+| :---: | :---: | :---: |
+| <img src="screenshots/home_peek.png" width="230" alt="Hidden Peek Mode" /> | <img src="screenshots/drawer_screen.png" width="230" alt="Navigation Drawer" /> | <img src="screenshots/starred_messages_screen.png" width="230" alt="Starred Messages" /> |
 
 ### 🎨 Adaptive Wallpaper-Driven Chat Colors (1-to-1 &amp; Group)
 > Changing the wallpaper — whether a **6-preset gradient** or any **custom photo from Gallery/Camera** — automatically extracts its dominant color and re-themes the **AppBar, buttons, borders, message bubbles, composer bar, send button, accents, and seen ticks**!
@@ -50,9 +59,9 @@
 | :---: | :---: | :---: |
 | <img src="screenshots/user_profile_screen.png" width="230" alt="User Profile Screen" /> | <img src="screenshots/call_history_screen.png" width="230" alt="Call History" /> | <img src="screenshots/settings_screen.png" width="230" alt="Settings Appearance" /> |
 
-| Privacy, Cache &amp; Alerts | 1-Click All Permissions | Starred Messages |
-| :---: | :---: | :---: |
-| <img src="screenshots/settings_controls.png" width="230" alt="Settings Controls" /> | <img src="screenshots/permissions_sheet.png" width="230" alt="App Permissions Sheet" /> | <img src="screenshots/starred_messages_screen.png" width="230" alt="Starred Messages" /> |
+| Privacy, Cache &amp; Alerts | 1-Click All Permissions |
+| :---: | :---: |
+| <img src="screenshots/settings_controls.png" width="230" alt="Settings Controls" /> | <img src="screenshots/permissions_sheet.png" width="230" alt="App Permissions Sheet" /> |
 
 ---
 
